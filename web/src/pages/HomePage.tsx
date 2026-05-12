@@ -1,10 +1,11 @@
 import { useEffect, useState, useCallback, useRef, useMemo } from 'react'
-import { Link } from 'react-router-dom'
 import NumberFlow from '@number-flow/react'
+import SpeedTestEngine from '@cloudflare/speedtest'
 import EventCard from '../components/EventCard'
-import { fetchEvents, fetchDashboard, runCollect, fetchNetworkInfo, fetchMetricHistory } from '../api'
+import TopologyMap from '../components/TopologyMap'
+import { fetchEvents, fetchDashboard, runCollect, submitSpeedTest, fetchNetworkInfo, fetchMetricHistory, fetchTopology, detectRouter } from '../api'
 import { useWebSocket } from '../ws'
-import type { Event, DashboardData, NetworkInfo, MetricPoint } from '../types'
+import type { Event, DashboardData, NetworkInfo, MetricPoint, TopologyData, RouterDetectResult } from '../types'
 
 function fmt(v: number | undefined, d = 1): string {
   if (v === undefined) return '—'
@@ -31,6 +32,41 @@ function SpeedNumber({ value, className }: { value: number | undefined; classNam
   )
 }
 
+type LivePoint = { value: number; time: number }
+
+// Catmull-Rom for historical sparklines
+function smoothPath(pts: { x: number; y: number }[]): string {
+  if (pts.length < 2) return ''
+  if (pts.length === 2) return `M${pts[0].x},${pts[0].y} L${pts[1].x},${pts[1].y}`
+  let d = `M${pts[0].x},${pts[0].y}`
+  for (let i = 0; i < pts.length - 1; i++) {
+    const p0 = pts[i - 1] ?? pts[i]
+    const p1 = pts[i]
+    const p2 = pts[i + 1]
+    const p3 = pts[i + 2] ?? p2
+    const cp1x = p1.x + (p2.x - p0.x) / 6
+    const cp1y = p1.y + (p2.y - p0.y) / 6
+    const cp2x = p2.x - (p3.x - p1.x) / 6
+    const cp2y = p2.y - (p3.y - p1.y) / 6
+    d += ` C${cp1x},${cp1y} ${cp2x},${cp2y} ${p2.x},${p2.y}`
+  }
+  return d
+}
+
+// Monotone cubic: S-curve between points, no overshoot (Cloudflare style)
+function monotonePath(pts: { x: number; y: number }[]): string {
+  if (pts.length < 2) return ''
+  if (pts.length === 2) return `M${pts[0].x},${pts[0].y} L${pts[1].x},${pts[1].y}`
+  let d = `M${pts[0].x},${pts[0].y}`
+  for (let i = 0; i < pts.length - 1; i++) {
+    const p1 = pts[i]
+    const p2 = pts[i + 1]
+    const dx = (p2.x - p1.x) / 3
+    d += ` C${p1.x + dx},${p1.y} ${p2.x - dx},${p2.y} ${p2.x},${p2.y}`
+  }
+  return d
+}
+
 function Sparkline({ points, color, height = 48 }: { points: number[]; color: string; height?: number }) {
   const pathData = useMemo(() => {
     if (points.length < 2) return null
@@ -38,25 +74,77 @@ function Sparkline({ points, color, height = 48 }: { points: number[]; color: st
     const min = Math.min(...points) * 0.9
     const range = max - min || 1
     const w = 300
-    const coords = points.map((v, i) => {
-      const x = (i / (points.length - 1)) * w
-      const y = height - ((v - min) / range) * (height - 4)
-      return `${x},${y}`
-    })
-    return { line: coords.join(' '), area: `0,${height} ${coords.join(' ')} ${w},${height}`, w }
-  }, [points, color, height])
+    const coords = points.map((v, i) => ({
+      x: (i / (points.length - 1)) * w,
+      y: height - ((v - min) / range) * (height - 4),
+    }))
+    const line = smoothPath(coords)
+    const last = coords[coords.length - 1]
+    const area = `${line} L${last.x},${height} L${coords[0].x},${height} Z`
+    return { line, area, w }
+  }, [points, height])
 
   if (!pathData) return null
   return (
     <svg viewBox={`0 0 ${pathData.w} ${height}`} className="w-full" style={{ height }} preserveAspectRatio="none">
-      <polygon points={pathData.area} fill={`url(#area-${color})`} />
-      <polyline points={pathData.line} fill="none" stroke={color} strokeWidth="2" />
       <defs>
         <linearGradient id={`area-${color}`} x1="0" y1="0" x2="0" y2="1">
           <stop offset="0%" stopColor={color} stopOpacity="0.3" />
           <stop offset="100%" stopColor={color} stopOpacity="0.02" />
         </linearGradient>
       </defs>
+      <path d={pathData.area} fill={`url(#area-${color})`} />
+      <path d={pathData.line} fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" />
+    </svg>
+  )
+}
+
+function LiveChart({ points, color, height = 48, p90 }: { points: LivePoint[]; color: string; height?: number; p90?: number }) {
+  const chartData = useMemo(() => {
+    if (points.length < 2) return null
+    const values = points.map(p => p.value)
+    const maxVal = Math.max(...values) * 1.15 || 1
+    const minVal = 0
+    const range = maxVal || 1
+    const minTime = points[0].time
+    const maxTime = points[points.length - 1].time
+    const timeRange = maxTime - minTime || 1
+
+    const w = 590
+    const pad = 2
+    const coords = points.map(p => ({
+      x: pad + ((p.time - minTime) / timeRange) * (w - 2 * pad),
+      y: height - ((p.value - minVal) / range) * (height - 4),
+    }))
+
+    const line = monotonePath(coords)
+    const last = coords[coords.length - 1]
+    const area = `${line} L${last.x},${height} L${coords[0].x},${height} Z`
+    const p90y = p90 !== undefined ? height - ((p90 - minVal) / range) * (height - 4) : null
+
+    return { line, area, coords, p90y, w }
+  }, [points, height, p90])
+
+  if (!chartData) return null
+  return (
+    <svg viewBox={`0 0 ${chartData.w} ${height}`} className="w-full" style={{ height }} preserveAspectRatio="none">
+      <defs>
+        <linearGradient id={`live-${color}`} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor={color} stopOpacity="0.25" />
+          <stop offset="100%" stopColor={color} stopOpacity="0.02" />
+        </linearGradient>
+      </defs>
+      <path d={chartData.area} fill={`url(#live-${color})`} />
+      {chartData.p90y !== null && (
+        <g opacity="0.35">
+          <line x1={2} x2={chartData.w - 2} y1={chartData.p90y} y2={chartData.p90y} stroke={color} strokeWidth="1" strokeDasharray="4 2" />
+          <text x={4} y={chartData.p90y - 4} fontSize="9" fill={color}>P90</text>
+        </g>
+      )}
+      <path d={chartData.line} fill="none" stroke={color} strokeWidth="2" />
+      {chartData.coords.map((c, i) => (
+        <circle key={i} cx={c.x} cy={c.y} r="2" fill={color} />
+      ))}
     </svg>
   )
 }
@@ -96,11 +184,13 @@ export default function HomePage() {
   const [dlHistory, setDlHistory] = useState<number[]>([])
   const [ulHistory, setUlHistory] = useState<number[]>([])
   const [collecting, setCollecting] = useState(false)
+  const [topology, setTopology] = useState<TopologyData | null>(null)
+  const [routerDetect, setRouterDetect] = useState<RouterDetectResult | null>(null)
   const [testPhase, setTestPhase] = useState<TestPhase>('idle')
   const [liveDownload, setLiveDownload] = useState<number | undefined>()
   const [liveUpload, setLiveUpload] = useState<number | undefined>()
-  const [liveDlCurve, setLiveDlCurve] = useState<number[]>([])
-  const [liveUlCurve, setLiveUlCurve] = useState<number[]>([])
+  const [liveDlCurve, setLiveDlCurve] = useState<LivePoint[]>([])
+  const [liveUlCurve, setLiveUlCurve] = useState<LivePoint[]>([])
   const collectingRef = useRef(false)
 
   const load = async () => {
@@ -116,27 +206,23 @@ export default function HomePage() {
     ])
     setDlHistory(dlH.map((p: MetricPoint) => p.value))
     setUlHistory(ulH.map((p: MetricPoint) => p.value))
+    fetchTopology().then(setTopology).catch(() => {})
   }
 
   useEffect(() => { load() }, [])
 
   const handleWS = useCallback((data: any) => {
-    if (data.type === 'speed_progress') {
-      if (data.metric === 'download_speed') {
-        setTestPhase('download')
-        setLiveDownload(data.value)
-        setLiveDlCurve(prev => [...prev, data.value])
-      } else if (data.metric === 'upload_speed') {
-        setTestPhase('upload')
-        setLiveUpload(data.value)
-        setLiveUlCurve(prev => [...prev, data.value])
-      }
-      return
-    }
+    if (data.type === 'speed_progress') return
     if (data.type) setEvents(prev => [data, ...prev].slice(0, 20))
   }, [])
 
   useWebSocket(handleWS)
+
+  const engineRef = useRef<SpeedTestEngine | null>(null)
+
+  useEffect(() => {
+    return () => { engineRef.current?.pause() }
+  }, [])
 
   async function handleCollect() {
     if (collectingRef.current) return
@@ -147,13 +233,55 @@ export default function HomePage() {
     setLiveUpload(undefined)
     setLiveDlCurve([])
     setLiveUlCurve([])
+
+    const otherCollectors = runCollect('collector-speedtest').catch(() => {})
+
     try {
-      await runCollect()
-      await load()
+      const engine = new SpeedTestEngine({ autoStart: true })
+      engineRef.current = engine
+
+      await new Promise<void>((resolve) => {
+        engine.onResultsChange = ({ type }: { type: string }) => {
+          if (type === 'download') {
+            setTestPhase('download')
+            const dl = engine.results.getDownloadBandwidth()
+            if (dl) setLiveDownload(dl / 1_000_000)
+            const pts = engine.results.getDownloadBandwidthPoints()
+            if (pts.length) {
+              setLiveDlCurve(pts.map(p => ({ value: p.bps / 1_000_000, time: p.measTime })))
+            }
+          } else if (type === 'upload') {
+            setTestPhase('upload')
+            const ul = engine.results.getUploadBandwidth()
+            if (ul) setLiveUpload(ul / 1_000_000)
+            const pts = engine.results.getUploadBandwidthPoints()
+            if (pts.length) {
+              setLiveUlCurve(pts.map(p => ({ value: p.bps / 1_000_000, time: p.measTime })))
+            }
+          }
+        }
+
+        engine.onFinish = async (results) => {
+          const summary = results.getSummary()
+          await submitSpeedTest({
+            download: (summary.download ?? 0) / 1_000_000,
+            upload: (summary.upload ?? 0) / 1_000_000,
+            latency: summary.latency,
+            jitter: summary.jitter,
+          })
+          resolve()
+        }
+
+        engine.onError = () => {}
+      })
     } catch { /* ignore */ }
+
+    await otherCollectors
+    await load()
     setCollecting(false)
     setTestPhase('idle')
     collectingRef.current = false
+    engineRef.current = null
   }
 
   const m = dashboard?.metrics || {}
@@ -210,9 +338,6 @@ export default function HomePage() {
           >
             {collecting ? 'Testing...' : 'Retest'}
           </button>
-          <Link to="/chat" className="px-4 py-1.5 rounded-full text-xs font-medium bg-blue-500/10 text-blue-400 hover:bg-blue-500/20 border border-blue-500/30">
-            Ask AI
-          </Link>
         </div>
       </div>
 
@@ -237,7 +362,7 @@ export default function HomePage() {
               {/* Live curve during download test */}
               {collecting && liveDlCurve.length >= 2 && (
                 <div className="mt-2">
-                  <Sparkline points={liveDlCurve} color="#f97316" />
+                  <LiveChart points={liveDlCurve} color="#f97316" p90={liveDownload} />
                 </div>
               )}
               {/* Historical sparkline when idle */}
@@ -268,7 +393,7 @@ export default function HomePage() {
               {/* Live curve during upload test */}
               {collecting && liveUlCurve.length >= 2 && (
                 <div className="mt-2">
-                  <Sparkline points={liveUlCurve} color="#a855f7" height={36} />
+                  <LiveChart points={liveUlCurve} color="#a855f7" height={36} p90={liveUpload} />
                 </div>
               )}
               {/* Historical sparkline when idle */}
@@ -385,6 +510,35 @@ export default function HomePage() {
               </div>
             )}
           </div>
+        </div>
+      )}
+
+      {/* Network Topology */}
+      {topology && topology.nodes.length > 1 && (
+        <div className="bg-gray-800/40 rounded-xl border border-gray-700/50 p-4">
+          <div className="flex items-center justify-between mb-3">
+            <div className="text-sm font-medium text-gray-300">Network Topology</div>
+            {!routerDetect && (
+              <button
+                className="text-xs text-blue-400 hover:text-blue-300"
+                onClick={async () => {
+                  const result = await detectRouter()
+                  setRouterDetect(result)
+                  if (result.detected) {
+                    fetchTopology().then(setTopology)
+                  }
+                }}
+              >
+                Detect Router
+              </button>
+            )}
+            {routerDetect?.detected && (
+              <span className="text-xs text-green-400">
+                {routerDetect.info?.brand} detected
+              </span>
+            )}
+          </div>
+          <TopologyMap data={topology} />
         </div>
       )}
 
