@@ -76,3 +76,47 @@ export interface MetricPoint {
   timestamp: string
   tags: string
 }
+
+export interface RouterInfo {
+  brand: string
+  model: string
+  firmware: string
+  ip: string
+}
+
+export interface RouterDetectResult {
+  detected: boolean
+  gateway: string
+  info?: RouterInfo
+  error?: string
+}
+
+export interface RouterClient {
+  mac: string
+  ip: string
+  hostname: string
+  online: boolean
+  interface: string
+  up_speed: number
+  down_speed: number
+}
+
+export interface TopoNode {
+  id: string
+  type: 'isp' | 'router' | 'device'
+  label: string
+  ip?: string
+  online: boolean
+  interface?: string
+}
+
+export interface TopoEdge {
+  from: string
+  to: string
+  type: 'wan' | 'lan' | 'wifi'
+}
+
+export interface TopologyData {
+  nodes: TopoNode[]
+  edges: TopoEdge[]
+}

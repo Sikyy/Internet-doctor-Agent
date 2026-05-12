@@ -1,4 +1,4 @@
-import type { Event, DiagnosisOutput, PluginInfo, AIConfig, ModelInfo, DashboardData, CollectResult, NetworkInfo, MetricPoint } from './types'
+import type { Event, DiagnosisOutput, PluginInfo, AIConfig, ModelInfo, DashboardData, CollectResult, NetworkInfo, MetricPoint, RouterDetectResult, RouterClient, TopologyData } from './types'
 
 const BASE = '/api'
 
@@ -62,9 +62,18 @@ export async function fetchDashboard(): Promise<DashboardData> {
   return res.json()
 }
 
-export async function runCollect(): Promise<CollectResult> {
-  const res = await fetch(`${BASE}/collect`, { method: 'POST' })
+export async function runCollect(skip?: string): Promise<CollectResult> {
+  const url = skip ? `${BASE}/collect?skip=${skip}` : `${BASE}/collect`
+  const res = await fetch(url, { method: 'POST' })
   return res.json()
+}
+
+export async function submitSpeedTest(data: { download: number; upload: number; latency?: number; jitter?: number }) {
+  await fetch(`${BASE}/metrics/speedtest`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(data),
+  })
 }
 
 export async function fetchNetworkInfo(): Promise<NetworkInfo> {
@@ -86,4 +95,29 @@ export async function fetchModels(provider: string, baseURL?: string, apiKey?: s
   const data = await res.json()
   if (Array.isArray(data)) return { models: data }
   return { models: data.models || [], error: data.error }
+}
+
+export async function detectRouter(ip?: string): Promise<RouterDetectResult> {
+  const url = ip ? `${BASE}/router/detect?ip=${ip}` : `${BASE}/router/detect`
+  const res = await fetch(url, { method: 'POST' })
+  return res.json()
+}
+
+export async function loginRouter(data: { ip: string; brand: string; username: string; password: string }): Promise<{ success: boolean; error?: string }> {
+  const res = await fetch(`${BASE}/router/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(data),
+  })
+  return res.json()
+}
+
+export async function fetchRouterClients(): Promise<RouterClient[]> {
+  const res = await fetch(`${BASE}/router/clients`)
+  return res.json()
+}
+
+export async function fetchTopology(): Promise<TopologyData> {
+  const res = await fetch(`${BASE}/topology`)
+  return res.json()
 }
