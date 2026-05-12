@@ -40,8 +40,8 @@ func (s *speedTestServer) HealthCheck(ctx context.Context, _ *pb.Empty) (*pb.Hea
 
 // Progressive test sizes inspired by Cloudflare's approach:
 // multiple requests of increasing size, each producing a data point.
-var dlSizes = []int{100_000, 500_000, 1_000_000, 2_000_000, 5_000_000, 10_000_000, 25_000_000}
-var ulSizes = []int{100_000, 500_000, 1_000_000, 2_000_000, 5_000_000}
+var dlSizes = []int{100_000, 1_000_000, 5_000_000, 10_000_000, 25_000_000}
+var ulSizes = []int{100_000, 1_000_000, 5_000_000, 10_000_000}
 
 func measureDownload(size int) (float64, time.Duration, error) {
 	start := time.Now()
@@ -72,7 +72,7 @@ func measureUpload(size int) (float64, time.Duration, error) {
 }
 
 func (s *speedTestServer) Collect(req *pb.CollectRequest, stream pb.PluginService_CollectServer) error {
-	// Download — progressive sizes, each request is a data point
+	// Download — progressive sizes, stop escalating once a request takes >3s
 	var dlSpeeds []float64
 	for _, size := range dlSizes {
 		speed, dur, err := measureDownload(size)
@@ -88,6 +88,9 @@ func (s *speedTestServer) Collect(req *pb.CollectRequest, stream pb.PluginServic
 			Unit:  "Mbps",
 			Tags:  map[string]string{"source": "cloudflare", "phase": "progress"},
 		})
+		if dur > 3*time.Second {
+			break
+		}
 	}
 
 	if len(dlSpeeds) > 0 {
@@ -100,7 +103,7 @@ func (s *speedTestServer) Collect(req *pb.CollectRequest, stream pb.PluginServic
 		})
 	}
 
-	// Upload — progressive sizes
+	// Upload — progressive sizes, stop escalating once a request takes >3s
 	var ulSpeeds []float64
 	for _, size := range ulSizes {
 		speed, dur, err := measureUpload(size)
@@ -116,6 +119,9 @@ func (s *speedTestServer) Collect(req *pb.CollectRequest, stream pb.PluginServic
 			Unit:  "Mbps",
 			Tags:  map[string]string{"source": "cloudflare", "phase": "progress"},
 		})
+		if dur > 3*time.Second {
+			break
+		}
 	}
 
 	if len(ulSpeeds) > 0 {

@@ -1,5 +1,6 @@
 import { useEffect, useState, useCallback, useRef, useMemo } from 'react'
 import { Link } from 'react-router-dom'
+import NumberFlow from '@number-flow/react'
 import EventCard from '../components/EventCard'
 import { fetchEvents, fetchDashboard, runCollect, fetchNetworkInfo, fetchMetricHistory } from '../api'
 import { useWebSocket } from '../ws'
@@ -13,42 +14,21 @@ function fmt(v: number | undefined, d = 1): string {
 
 type TestPhase = 'idle' | 'download' | 'upload' | 'other' | 'done'
 
-function AnimatedNumber({ value, decimals = 1, className }: { value: number | undefined; decimals?: number; className?: string }) {
-  const displayRef = useRef<HTMLSpanElement>(null)
-  const currentRef = useRef(0)
-  const targetRef = useRef(0)
-  const rafRef = useRef(0)
+const speedFormat = { minimumFractionDigits: 1, maximumFractionDigits: 1 } as const
+const speedTiming = { duration: 600, easing: 'ease-out' } as const
 
-  useEffect(() => {
-    if (value === undefined) {
-      if (displayRef.current) displayRef.current.textContent = '—'
-      return
-    }
-    targetRef.current = value
-    if (!rafRef.current) {
-      const animate = () => {
-        const diff = targetRef.current - currentRef.current
-        if (Math.abs(diff) < 0.05) {
-          currentRef.current = targetRef.current
-        } else {
-          currentRef.current += diff * 0.15
-        }
-        const factor = 10 ** decimals
-        if (displayRef.current) {
-          displayRef.current.textContent = (Math.round(currentRef.current * factor) / factor).toString()
-        }
-        if (Math.abs(targetRef.current - currentRef.current) > 0.01) {
-          rafRef.current = requestAnimationFrame(animate)
-        } else {
-          rafRef.current = 0
-        }
-      }
-      rafRef.current = requestAnimationFrame(animate)
-    }
-    return () => { if (rafRef.current) cancelAnimationFrame(rafRef.current); rafRef.current = 0 }
-  }, [value, decimals])
-
-  return <span ref={displayRef} className={className}>{value === undefined ? '—' : fmt(value, decimals)}</span>
+function SpeedNumber({ value, className }: { value: number | undefined; className?: string }) {
+  if (value === undefined) return <span className={className}>—</span>
+  return (
+    <NumberFlow
+      value={value}
+      format={speedFormat}
+      transformTiming={speedTiming}
+      spinTiming={speedTiming}
+      className={className}
+      willChange
+    />
+  )
 }
 
 function Sparkline({ points, color, height = 48 }: { points: number[]; color: string; height?: number }) {
@@ -248,7 +228,7 @@ export default function HomePage() {
                 {testPhase === 'download' && <span className="w-1.5 h-1.5 rounded-full bg-orange-500 animate-pulse" />}
               </div>
               <div className="flex items-baseline gap-2">
-                <AnimatedNumber
+                <SpeedNumber
                   value={testPhase === 'download' || testPhase === 'upload' ? liveDownload : download}
                   className={`text-5xl font-bold tracking-tight ${testPhase === 'download' ? 'text-orange-400' : 'text-white'}`}
                 />
@@ -279,7 +259,7 @@ export default function HomePage() {
                 {testPhase === 'upload' && <span className="w-1.5 h-1.5 rounded-full bg-purple-500 animate-pulse" />}
               </div>
               <div className="flex items-baseline gap-2">
-                <AnimatedNumber
+                <SpeedNumber
                   value={collecting ? liveUpload : upload}
                   className={`text-3xl font-bold tracking-tight ${testPhase === 'upload' ? 'text-purple-400' : (liveUpload !== undefined || upload !== undefined) ? 'text-white' : 'text-gray-600'}`}
                 />
