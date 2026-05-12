@@ -39,7 +39,7 @@ export async function fetchConfig(): Promise<AIConfig> {
   return res.json()
 }
 
-export async function saveAIConfig(cfg: { provider: string; api_key?: string; model: string; ollama_url: string }) {
+export async function saveAIConfig(cfg: { provider: string; api_key?: string; model: string; ollama_url: string; custom_base_url?: string; custom_format?: string }) {
   const res = await fetch(`${BASE}/config`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
@@ -48,16 +48,20 @@ export async function saveAIConfig(cfg: { provider: string; api_key?: string; mo
   if (!res.ok) throw new Error('save failed')
 }
 
-export async function verifyAPIKey(provider: string, apiKey: string): Promise<{ valid: boolean; error?: string }> {
+export async function verifyAPIKey(provider: string, apiKey: string, baseURL?: string, format?: string): Promise<{ valid: boolean; error?: string }> {
   const res = await fetch(`${BASE}/config/verify`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ provider, api_key: apiKey }),
+    body: JSON.stringify({ provider, api_key: apiKey, base_url: baseURL, format }),
   })
   return res.json()
 }
 
-export async function fetchModels(provider: string): Promise<ModelInfo[]> {
-  const res = await fetch(`${BASE}/config/models?provider=${provider}`)
+export async function fetchModels(provider: string, baseURL?: string, apiKey?: string, format?: string): Promise<ModelInfo[]> {
+  const params = new URLSearchParams({ provider })
+  if (baseURL) params.set('base_url', baseURL)
+  if (apiKey) params.set('api_key', apiKey)
+  if (format) params.set('format', format)
+  const res = await fetch(`${BASE}/config/models?${params}`)
   return res.json()
 }

@@ -37,6 +37,8 @@ export interface AIConfig {
   api_key_set: boolean
   model: string
   ollama_url: string
+  custom_base_url: string
+  custom_format: string
 }
 
 export interface ModelInfo {

@@ -10,16 +10,24 @@ import (
 )
 
 type OpenAIProvider struct {
-	apiKey string
-	model  string
-	client *http.Client
+	apiKey  string
+	model   string
+	baseURL string
+	client  *http.Client
 }
 
 func NewOpenAI(apiKey, model string) *OpenAIProvider {
+	return NewOpenAIWithBase(apiKey, model, "https://api.openai.com/v1")
+}
+
+func NewOpenAIWithBase(apiKey, model, baseURL string) *OpenAIProvider {
 	if model == "" {
 		model = "gpt-4o"
 	}
-	return &OpenAIProvider{apiKey: apiKey, model: model, client: &http.Client{}}
+	if baseURL == "" {
+		baseURL = "https://api.openai.com/v1"
+	}
+	return &OpenAIProvider{apiKey: apiKey, model: model, baseURL: baseURL, client: &http.Client{}}
 }
 
 func (o *OpenAIProvider) Name() string { return "openai" }
@@ -50,7 +58,7 @@ func (o *OpenAIProvider) Chat(ctx context.Context, messages []Message, tools []T
 	}
 
 	payload, _ := json.Marshal(body)
-	req, err := http.NewRequestWithContext(ctx, "POST", "https://api.openai.com/v1/chat/completions", bytes.NewReader(payload))
+	req, err := http.NewRequestWithContext(ctx, "POST", o.baseURL+"/chat/completions", bytes.NewReader(payload))
 	if err != nil {
 		return nil, err
 	}

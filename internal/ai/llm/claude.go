@@ -10,16 +10,24 @@ import (
 )
 
 type ClaudeProvider struct {
-	apiKey string
-	model  string
-	client *http.Client
+	apiKey  string
+	model   string
+	baseURL string
+	client  *http.Client
 }
 
 func NewClaude(apiKey, model string) *ClaudeProvider {
+	return NewClaudeWithBase(apiKey, model, "https://api.anthropic.com")
+}
+
+func NewClaudeWithBase(apiKey, model, baseURL string) *ClaudeProvider {
 	if model == "" {
 		model = "claude-sonnet-4-6-20250514"
 	}
-	return &ClaudeProvider{apiKey: apiKey, model: model, client: &http.Client{}}
+	if baseURL == "" {
+		baseURL = "https://api.anthropic.com"
+	}
+	return &ClaudeProvider{apiKey: apiKey, model: model, baseURL: baseURL, client: &http.Client{}}
 }
 
 func (c *ClaudeProvider) Name() string { return "claude" }
@@ -48,7 +56,7 @@ func (c *ClaudeProvider) Chat(ctx context.Context, messages []Message, tools []T
 	}
 
 	payload, _ := json.Marshal(body)
-	req, err := http.NewRequestWithContext(ctx, "POST", "https://api.anthropic.com/v1/messages", bytes.NewReader(payload))
+	req, err := http.NewRequestWithContext(ctx, "POST", c.baseURL+"/v1/messages", bytes.NewReader(payload))
 	if err != nil {
 		return nil, err
 	}

@@ -141,16 +141,22 @@ func (s *Server) handleGetConfig(w http.ResponseWriter, r *http.Request) {
 	_, claudeErr := config.GetAPIKey("claude")
 	_, openaiErr := config.GetAPIKey("openai")
 	apiKeySet := false
-	if provider == "claude" {
+	switch provider {
+	case "claude":
 		apiKeySet = claudeErr == nil
-	} else if provider == "openai" {
+	case "openai":
 		apiKeySet = openaiErr == nil
+	case "custom":
+		_, customErr := config.GetAPIKey("custom")
+		apiKeySet = customErr == nil
 	}
 	json.NewEncoder(w).Encode(map[string]any{
-		"provider":    provider,
-		"api_key_set": apiKeySet,
-		"model":       s.cfg.AI.Model,
-		"ollama_url":  s.cfg.AI.OllamaURL,
+		"provider":        provider,
+		"api_key_set":     apiKeySet,
+		"model":           s.cfg.AI.Model,
+		"ollama_url":      s.cfg.AI.OllamaURL,
+		"custom_base_url": s.cfg.AI.CustomBaseURL,
+		"custom_format":   s.cfg.AI.CustomFormat,
 	})
 }
 
@@ -160,10 +166,12 @@ func (s *Server) handleUpdateConfig(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		Provider  string `json:"provider"`
-		APIKey    string `json:"api_key,omitempty"`
-		Model     string `json:"model"`
-		OllamaURL string `json:"ollama_url"`
+		Provider      string `json:"provider"`
+		APIKey        string `json:"api_key,omitempty"`
+		Model         string `json:"model"`
+		OllamaURL     string `json:"ollama_url"`
+		CustomBaseURL string `json:"custom_base_url"`
+		CustomFormat  string `json:"custom_format"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, "invalid request", 400)
@@ -173,6 +181,8 @@ func (s *Server) handleUpdateConfig(w http.ResponseWriter, r *http.Request) {
 		c.AI.Provider = req.Provider
 		c.AI.Model = req.Model
 		c.AI.OllamaURL = req.OllamaURL
+		c.AI.CustomBaseURL = req.CustomBaseURL
+		c.AI.CustomFormat = req.CustomFormat
 	})
 	if req.APIKey != "" {
 		if err := config.SetAPIKey(req.Provider, req.APIKey); err != nil {
@@ -191,6 +201,8 @@ func (s *Server) handleVerifyAPIKey(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Provider string `json:"provider"`
 		APIKey   string `json:"api_key"`
+		BaseURL  string `json:"base_url"`
+		Format   string `json:"format"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, "invalid request", 400)
@@ -217,6 +229,23 @@ func (s *Server) handleVerifyAPIKey(w http.ResponseWriter, r *http.Request) {
 			ollamaURL = s.cfg.AI.OllamaURL
 		}
 		apiReq, _ = http.NewRequest("GET", ollamaURL+"/api/tags", nil)
+	case "custom":
+		if req.BaseURL == "" {
+			json.NewEncoder(w).Encode(map[string]any{"valid": false, "error": "Base URL is required"})
+			return
+		}
+		baseURL := strings.TrimRight(req.BaseURL, "/")
+		if req.Format == "claude" {
+			apiReq, _ = http.NewRequest("POST", baseURL+"/v1/messages", strings.NewReader(
+				`{"model":"claude-haiku-4-5-20251001","max_tokens":1,"messages":[{"role":"user","content":"hi"}]}`,
+			))
+			apiReq.Header.Set("x-api-key", req.APIKey)
+			apiReq.Header.Set("anthropic-version", "2023-06-01")
+			apiReq.Header.Set("content-type", "application/json")
+		} else {
+			apiReq, _ = http.NewRequest("GET", baseURL+"/models", nil)
+			apiReq.Header.Set("Authorization", "Bearer "+req.APIKey)
+		}
 	default:
 		http.Error(w, "unknown provider", 400)
 		return
@@ -296,6 +325,49 @@ func (s *Server) handleListModels(w http.ResponseWriter, r *http.Request) {
 			desc := fmt.Sprintf("%.1f GB", float64(m.Size)/1e9)
 			recommended := strings.Contains(m.Name, "qwen") || strings.Contains(m.Name, "llama")
 			models = append(models, modelInfo{ID: m.Name, Recommended: recommended, Description: desc})
+		}
+		json.NewEncoder(w).Encode(models)
+	case "custom":
+		baseURL := r.URL.Query().Get("base_url")
+		apiKey := r.URL.Query().Get("api_key")
+		format := r.URL.Query().Get("format")
+		if baseURL == "" {
+			json.NewEncoder(w).Encode([]modelInfo{})
+			return
+		}
+		baseURL = strings.TrimRight(baseURL, "/")
+		if format == "claude" {
+			json.NewEncoder(w).Encode([]modelInfo{
+				{ID: "claude-sonnet-4-20250514", Recommended: true, Description: "Sonnet 4"},
+				{ID: "claude-haiku-4-5-20251001", Recommended: false, Description: "Haiku 4.5"},
+				{ID: "claude-opus-4-20250514", Recommended: false, Description: "Opus 4"},
+			})
+			return
+		}
+		client := &http.Client{Timeout: 10 * time.Second}
+		req, _ := http.NewRequest("GET", baseURL+"/models", nil)
+		if apiKey != "" {
+			req.Header.Set("Authorization", "Bearer "+apiKey)
+		}
+		resp, err := client.Do(req)
+		if err != nil {
+			json.NewEncoder(w).Encode([]modelInfo{})
+			return
+		}
+		defer resp.Body.Close()
+		var modelsResp struct {
+			Data []struct {
+				ID      string `json:"id"`
+				OwnedBy string `json:"owned_by"`
+			} `json:"data"`
+		}
+		if err := json.NewDecoder(resp.Body).Decode(&modelsResp); err != nil || len(modelsResp.Data) == 0 {
+			json.NewEncoder(w).Encode([]modelInfo{})
+			return
+		}
+		models := make([]modelInfo, 0, len(modelsResp.Data))
+		for _, m := range modelsResp.Data {
+			models = append(models, modelInfo{ID: m.ID, Description: m.OwnedBy})
 		}
 		json.NewEncoder(w).Encode(models)
 	default:

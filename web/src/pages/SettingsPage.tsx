@@ -4,7 +4,10 @@ import type { PluginInfo, AIConfig, ModelInfo } from '../types'
 
 export default function SettingsPage() {
   const [plugins, setPlugins] = useState<PluginInfo[]>([])
-  const [aiConfig, setAiConfig] = useState<AIConfig>({ provider: 'ollama', api_key_set: false, model: '', ollama_url: 'http://localhost:11434' })
+  const [aiConfig, setAiConfig] = useState<AIConfig>({
+    provider: 'ollama', api_key_set: false, model: '',
+    ollama_url: 'http://localhost:11434', custom_base_url: '', custom_format: 'openai',
+  })
   const [apiKeyInput, setApiKeyInput] = useState('')
   const [saving, setSaving] = useState(false)
   const [saveMsg, setSaveMsg] = useState('')
@@ -17,14 +20,14 @@ export default function SettingsPage() {
     fetchPlugins().then(setPlugins)
     fetchConfig().then(cfg => {
       setAiConfig(cfg)
-      loadModels(cfg.provider)
+      loadModels(cfg.provider, cfg.custom_base_url, cfg.custom_format)
     })
   }, [])
 
-  async function loadModels(provider: string) {
+  async function loadModels(provider: string, baseURL?: string, format?: string) {
     setLoadingModels(true)
     try {
-      const m = await fetchModels(provider)
+      const m = await fetchModels(provider, baseURL, undefined, format)
       setModels(m)
     } catch {
       setModels([])
@@ -36,20 +39,33 @@ export default function SettingsPage() {
     setAiConfig(prev => ({ ...prev, provider, model: '' }))
     setVerifyResult(null)
     setApiKeyInput('')
-    loadModels(provider)
+    if (provider !== 'custom') {
+      loadModels(provider)
+    } else {
+      setModels([])
+    }
   }
 
   async function handleVerify() {
     setVerifying(true)
     setVerifyResult(null)
     try {
-      const keyToVerify = apiKeyInput || undefined
-      const result = await verifyAPIKey(aiConfig.provider, keyToVerify || '')
+      const result = await verifyAPIKey(
+        aiConfig.provider,
+        apiKeyInput || '',
+        aiConfig.custom_base_url,
+        aiConfig.custom_format,
+      )
       setVerifyResult(result)
     } catch {
       setVerifyResult({ valid: false, error: 'Verification request failed' })
     }
     setVerifying(false)
+  }
+
+  async function handleFetchCustomModels() {
+    if (!aiConfig.custom_base_url) return
+    loadModels('custom', aiConfig.custom_base_url, aiConfig.custom_format)
   }
 
   async function handleSaveAI() {
@@ -61,6 +77,8 @@ export default function SettingsPage() {
         api_key: apiKeyInput || undefined,
         model: aiConfig.model,
         ollama_url: aiConfig.ollama_url,
+        custom_base_url: aiConfig.custom_base_url,
+        custom_format: aiConfig.custom_format,
       })
       setSaveMsg('Saved')
       setApiKeyInput('')
@@ -72,6 +90,7 @@ export default function SettingsPage() {
     setSaving(false)
   }
 
+  const needsAPIKey = aiConfig.provider === 'claude' || aiConfig.provider === 'openai' || aiConfig.provider === 'custom'
   const recommendedModel = models.find(m => m.recommended)
 
   return (
@@ -89,10 +108,40 @@ export default function SettingsPage() {
               <option value="ollama">Ollama (local, free)</option>
               <option value="claude">Claude</option>
               <option value="openai">OpenAI</option>
+              <option value="custom">Custom API</option>
             </select>
           </div>
 
-          {aiConfig.provider === 'ollama' ? (
+          {aiConfig.provider === 'custom' && (
+            <>
+              <div>
+                <label className="text-sm text-gray-400 block mb-1">API Base URL</label>
+                <input
+                  type="text"
+                  className="bg-gray-700 text-white rounded px-3 py-2 text-sm w-full"
+                  value={aiConfig.custom_base_url}
+                  onChange={e => setAiConfig(prev => ({ ...prev, custom_base_url: e.target.value }))}
+                  placeholder="e.g. https://api.deepseek.com/v1"
+                />
+                <p className="text-xs text-gray-500 mt-1">
+                  Compatible with: OpenRouter, DeepSeek, Together, Groq, SiliconFlow, or any OpenAI/Claude-compatible API
+                </p>
+              </div>
+              <div>
+                <label className="text-sm text-gray-400 block mb-1">API Format</label>
+                <select
+                  className="bg-gray-700 text-white rounded px-3 py-2 text-sm w-full"
+                  value={aiConfig.custom_format}
+                  onChange={e => setAiConfig(prev => ({ ...prev, custom_format: e.target.value }))}
+                >
+                  <option value="openai">OpenAI Compatible (most providers)</option>
+                  <option value="claude">Claude Compatible</option>
+                </select>
+              </div>
+            </>
+          )}
+
+          {aiConfig.provider === 'ollama' && (
             <div>
               <label className="text-sm text-gray-400 block mb-1">Ollama URL</label>
               <div className="flex gap-2">
@@ -117,7 +166,9 @@ export default function SettingsPage() {
                 </p>
               )}
             </div>
-          ) : (
+          )}
+
+          {needsAPIKey && (
             <div>
               <label className="text-sm text-gray-400 block mb-1">
                 API Key {aiConfig.api_key_set && <span className="text-green-400 ml-1">(configured)</span>}
@@ -133,7 +184,7 @@ export default function SettingsPage() {
                 <button
                   className="bg-gray-600 hover:bg-gray-500 text-white text-sm px-3 py-2 rounded disabled:opacity-50"
                   onClick={handleVerify}
-                  disabled={verifying || (!apiKeyInput && !aiConfig.api_key_set)}
+                  disabled={verifying || (!apiKeyInput && !aiConfig.api_key_set) || (aiConfig.provider === 'custom' && !aiConfig.custom_base_url)}
                 >
                   {verifying ? 'Verifying...' : 'Verify'}
                 </button>
@@ -153,30 +204,41 @@ export default function SettingsPage() {
                 <span className="text-blue-400 ml-1">(recommended: {recommendedModel.id})</span>
               )}
             </label>
-            {loadingModels ? (
-              <div className="bg-gray-700 text-gray-500 rounded px-3 py-2 text-sm">Loading models...</div>
-            ) : models.length > 0 ? (
-              <select
-                className="bg-gray-700 text-white rounded px-3 py-2 text-sm w-full"
-                value={aiConfig.model}
-                onChange={e => setAiConfig(prev => ({ ...prev, model: e.target.value }))}
-              >
-                <option value="">Auto (use recommended)</option>
-                {models.map(m => (
-                  <option key={m.id} value={m.id}>
-                    {m.recommended ? '⭐ ' : ''}{m.id} — {m.description}
-                  </option>
-                ))}
-              </select>
-            ) : (
-              <input
-                type="text"
-                className="bg-gray-700 text-white rounded px-3 py-2 text-sm w-full"
-                value={aiConfig.model}
-                onChange={e => setAiConfig(prev => ({ ...prev, model: e.target.value }))}
-                placeholder="Enter model name"
-              />
-            )}
+            <div className="flex gap-2">
+              {loadingModels ? (
+                <div className="bg-gray-700 text-gray-500 rounded px-3 py-2 text-sm flex-1">Loading models...</div>
+              ) : models.length > 0 ? (
+                <select
+                  className="bg-gray-700 text-white rounded px-3 py-2 text-sm flex-1"
+                  value={aiConfig.model}
+                  onChange={e => setAiConfig(prev => ({ ...prev, model: e.target.value }))}
+                >
+                  <option value="">Auto (use recommended)</option>
+                  {models.map(m => (
+                    <option key={m.id} value={m.id}>
+                      {m.recommended ? '⭐ ' : ''}{m.id} — {m.description}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <input
+                  type="text"
+                  className="bg-gray-700 text-white rounded px-3 py-2 text-sm flex-1"
+                  value={aiConfig.model}
+                  onChange={e => setAiConfig(prev => ({ ...prev, model: e.target.value }))}
+                  placeholder="Enter model name"
+                />
+              )}
+              {aiConfig.provider === 'custom' && (
+                <button
+                  className="bg-gray-600 hover:bg-gray-500 text-white text-sm px-3 py-2 rounded disabled:opacity-50"
+                  onClick={handleFetchCustomModels}
+                  disabled={!aiConfig.custom_base_url || loadingModels}
+                >
+                  Refresh
+                </button>
+              )}
+            </div>
           </div>
 
           <div className="flex items-center gap-3">

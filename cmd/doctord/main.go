@@ -53,6 +53,13 @@ func main() {
 	case "openai":
 		apiKey, _ := config.GetAPIKey("openai")
 		provider = llm.NewOpenAI(apiKey, cfg.AI.Model)
+	case "custom":
+		apiKey, _ := config.GetAPIKey("custom")
+		if cfg.AI.CustomFormat == "claude" {
+			provider = llm.NewClaudeWithBase(apiKey, cfg.AI.Model, cfg.AI.CustomBaseURL)
+		} else {
+			provider = llm.NewOpenAIWithBase(apiKey, cfg.AI.Model, cfg.AI.CustomBaseURL)
+		}
 	default:
 		provider = llm.NewOllama(cfg.AI.OllamaURL, cfg.AI.Model)
 	}

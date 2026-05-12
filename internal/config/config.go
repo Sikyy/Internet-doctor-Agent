@@ -24,6 +24,8 @@ type AIConfig struct {
 	Provider       string  `yaml:"provider"`
 	Model          string  `yaml:"model"`
 	OllamaURL      string  `yaml:"ollama_url"`
+	CustomBaseURL  string  `yaml:"custom_base_url"`
+	CustomFormat   string  `yaml:"custom_format"`
 	MaxReActRounds int     `yaml:"max_react_rounds"`
 	MonthlyBudget  float64 `yaml:"monthly_budget"`
 }
