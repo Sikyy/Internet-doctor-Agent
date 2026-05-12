@@ -1,0 +1,11 @@
+name: collector-speedtest
+version: 1.0.0
+type: collector
+description: External speed test via Cloudflare and Speedtest CLI
+platforms: [linux, darwin, windows]
+schedule: "0 */30 * * * *"
+dependencies: []
+risk_level: low
+events:
+  publishes: [speed.result, speed.anomaly]
+  subscribes: [schedule.trigger]
