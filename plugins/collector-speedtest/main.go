@@ -7,11 +7,11 @@ import (
 	"fmt"
 	"io"
 	"log"
-	"mime/multipart"
 	"net"
 	"net/http"
 	"os"
 	"os/signal"
+	"sort"
 	"time"
 
 	pb "github.com/Sikyy/Internet-doctor-Agent/proto/pluginpb"
@@ -38,122 +38,113 @@ func (s *speedTestServer) HealthCheck(ctx context.Context, _ *pb.Empty) (*pb.Hea
 	return &pb.HealthResponse{Healthy: true, Status: "ok"}, nil
 }
 
-func (s *speedTestServer) Collect(req *pb.CollectRequest, stream pb.PluginService_CollectServer) error {
-	// Download test — read in chunks, report progress every 500ms
-	dlResp, err := http.Get("https://speed.cloudflare.com/__down?bytes=25000000")
+// Progressive test sizes inspired by Cloudflare's approach:
+// multiple requests of increasing size, each producing a data point.
+var dlSizes = []int{100_000, 500_000, 1_000_000, 2_000_000, 5_000_000, 10_000_000, 25_000_000}
+var ulSizes = []int{100_000, 500_000, 1_000_000, 2_000_000, 5_000_000}
+
+func measureDownload(size int) (float64, time.Duration, error) {
+	start := time.Now()
+	resp, err := http.Get(fmt.Sprintf("https://speed.cloudflare.com/__down?bytes=%d", size))
 	if err != nil {
-		return fmt.Errorf("cloudflare download test failed: %w", err)
+		return 0, 0, err
 	}
-	defer dlResp.Body.Close()
+	n, _ := io.Copy(io.Discard, resp.Body)
+	resp.Body.Close()
+	elapsed := time.Since(start)
+	bps := float64(n) * 8 / elapsed.Seconds() / 1_000_000
+	return bps, elapsed, nil
+}
 
-	buf := make([]byte, 256*1024)
-	var totalBytes int64
-	dlStart := time.Now()
-	lastReport := dlStart
-
-	for {
-		n, readErr := dlResp.Body.Read(buf)
-		totalBytes += int64(n)
-		now := time.Now()
-
-		if now.Sub(lastReport) >= 500*time.Millisecond && totalBytes > 0 {
-			elapsed := now.Sub(dlStart).Seconds()
-			speed := float64(totalBytes) * 8 / elapsed / 1_000_000
-			stream.Send(&pb.MetricData{
-				Name:  "download_speed",
-				Value: speed,
-				Unit:  "Mbps",
-				Tags:  map[string]string{"source": "cloudflare", "phase": "progress"},
-			})
-			lastReport = now
-		}
-
-		if readErr != nil {
-			break
-		}
-	}
-
-	dlElapsed := time.Since(dlStart).Seconds()
-	dlMbps := float64(totalBytes) * 8 / dlElapsed / 1_000_000
-	stream.Send(&pb.MetricData{
-		Name:          "download_speed",
-		Value:         dlMbps,
-		Unit:          "Mbps",
-		Tags:          map[string]string{"source": "cloudflare", "phase": "final"},
-		TimestampUnix: time.Now().Unix(),
-	})
-
-	// Upload test — write chunks via counting reader, report progress
-	payload := make([]byte, 10_000_000)
+func measureUpload(size int) (float64, time.Duration, error) {
+	payload := make([]byte, size)
 	rand.Read(payload)
-
-	var body bytes.Buffer
-	writer := multipart.NewWriter(&body)
-	part, err := writer.CreateFormFile("file", "upload.bin")
+	start := time.Now()
+	resp, err := http.Post("https://speed.cloudflare.com/__up", "application/octet-stream", bytes.NewReader(payload))
 	if err != nil {
-		log.Printf("upload: create form file: %v", err)
-		return nil
+		return 0, 0, err
 	}
-	part.Write(payload)
-	writer.Close()
-
-	bodyBytes := body.Bytes()
-	bodyLen := len(bodyBytes)
-	pr := &progressReader{
-		reader:    bytes.NewReader(bodyBytes),
-		total:     int64(bodyLen),
-		stream:    stream,
-		startTime: time.Now(),
-	}
-
-	ulResp, err := http.Post("https://speed.cloudflare.com/__up", writer.FormDataContentType(), pr)
-	if err != nil {
-		log.Printf("upload test failed: %v", err)
-		return nil
-	}
-	io.Copy(io.Discard, ulResp.Body)
-	ulResp.Body.Close()
-
-	ulElapsed := time.Since(pr.startTime).Seconds()
-	ulMbps := float64(len(payload)) * 8 / ulElapsed / 1_000_000
-	stream.Send(&pb.MetricData{
-		Name:          "upload_speed",
-		Value:         ulMbps,
-		Unit:          "Mbps",
-		Tags:          map[string]string{"source": "cloudflare", "phase": "final"},
-		TimestampUnix: time.Now().Unix(),
-	})
-
-	return nil
+	io.Copy(io.Discard, resp.Body)
+	resp.Body.Close()
+	elapsed := time.Since(start)
+	bps := float64(size) * 8 / elapsed.Seconds() / 1_000_000
+	return bps, elapsed, nil
 }
 
-type progressReader struct {
-	reader    io.Reader
-	total     int64
-	sent      int64
-	stream    pb.PluginService_CollectServer
-	startTime time.Time
-	lastReport time.Time
-}
+func (s *speedTestServer) Collect(req *pb.CollectRequest, stream pb.PluginService_CollectServer) error {
+	// Download — progressive sizes, each request is a data point
+	var dlSpeeds []float64
+	for _, size := range dlSizes {
+		speed, dur, err := measureDownload(size)
+		if err != nil {
+			continue
+		}
+		if dur >= 10*time.Millisecond {
+			dlSpeeds = append(dlSpeeds, speed)
+		}
+		stream.Send(&pb.MetricData{
+			Name:  "download_speed",
+			Value: speed,
+			Unit:  "Mbps",
+			Tags:  map[string]string{"source": "cloudflare", "phase": "progress"},
+		})
+	}
 
-func (pr *progressReader) Read(p []byte) (int, error) {
-	n, err := pr.reader.Read(p)
-	pr.sent += int64(n)
-	now := time.Now()
+	if len(dlSpeeds) > 0 {
+		stream.Send(&pb.MetricData{
+			Name:          "download_speed",
+			Value:         percentile(dlSpeeds, 0.9),
+			Unit:          "Mbps",
+			Tags:          map[string]string{"source": "cloudflare", "phase": "final"},
+			TimestampUnix: time.Now().Unix(),
+		})
+	}
 
-	if now.Sub(pr.lastReport) >= 500*time.Millisecond && pr.sent > 0 {
-		elapsed := now.Sub(pr.startTime).Seconds()
-		speed := float64(pr.sent) * 8 / elapsed / 1_000_000
-		pr.stream.Send(&pb.MetricData{
+	// Upload — progressive sizes
+	var ulSpeeds []float64
+	for _, size := range ulSizes {
+		speed, dur, err := measureUpload(size)
+		if err != nil {
+			continue
+		}
+		if dur >= 10*time.Millisecond {
+			ulSpeeds = append(ulSpeeds, speed)
+		}
+		stream.Send(&pb.MetricData{
 			Name:  "upload_speed",
 			Value: speed,
 			Unit:  "Mbps",
 			Tags:  map[string]string{"source": "cloudflare", "phase": "progress"},
 		})
-		pr.lastReport = now
 	}
 
-	return n, err
+	if len(ulSpeeds) > 0 {
+		stream.Send(&pb.MetricData{
+			Name:          "upload_speed",
+			Value:         percentile(ulSpeeds, 0.9),
+			Unit:          "Mbps",
+			Tags:          map[string]string{"source": "cloudflare", "phase": "final"},
+			TimestampUnix: time.Now().Unix(),
+		})
+	}
+
+	return nil
+}
+
+func percentile(sorted []float64, p float64) float64 {
+	if len(sorted) == 0 {
+		return 0
+	}
+	s := make([]float64, len(sorted))
+	copy(s, sorted)
+	sort.Float64s(s)
+	idx := p * float64(len(s)-1)
+	lower := int(idx)
+	frac := idx - float64(lower)
+	if lower+1 >= len(s) {
+		return s[lower]
+	}
+	return s[lower]*(1-frac) + s[lower+1]*frac
 }
 
 func (s *speedTestServer) GetCapabilities(ctx context.Context, _ *pb.Empty) (*pb.Capabilities, error) {

@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback, useRef } from 'react'
+import { useEffect, useState, useCallback, useRef, useMemo } from 'react'
 import { Link } from 'react-router-dom'
 import EventCard from '../components/EventCard'
 import { fetchEvents, fetchDashboard, runCollect, fetchNetworkInfo, fetchMetricHistory } from '../api'
@@ -13,23 +13,64 @@ function fmt(v: number | undefined, d = 1): string {
 
 type TestPhase = 'idle' | 'download' | 'upload' | 'other' | 'done'
 
+function AnimatedNumber({ value, decimals = 1, className }: { value: number | undefined; decimals?: number; className?: string }) {
+  const displayRef = useRef<HTMLSpanElement>(null)
+  const currentRef = useRef(0)
+  const targetRef = useRef(0)
+  const rafRef = useRef(0)
+
+  useEffect(() => {
+    if (value === undefined) {
+      if (displayRef.current) displayRef.current.textContent = '—'
+      return
+    }
+    targetRef.current = value
+    if (!rafRef.current) {
+      const animate = () => {
+        const diff = targetRef.current - currentRef.current
+        if (Math.abs(diff) < 0.05) {
+          currentRef.current = targetRef.current
+        } else {
+          currentRef.current += diff * 0.15
+        }
+        const factor = 10 ** decimals
+        if (displayRef.current) {
+          displayRef.current.textContent = (Math.round(currentRef.current * factor) / factor).toString()
+        }
+        if (Math.abs(targetRef.current - currentRef.current) > 0.01) {
+          rafRef.current = requestAnimationFrame(animate)
+        } else {
+          rafRef.current = 0
+        }
+      }
+      rafRef.current = requestAnimationFrame(animate)
+    }
+    return () => { if (rafRef.current) cancelAnimationFrame(rafRef.current); rafRef.current = 0 }
+  }, [value, decimals])
+
+  return <span ref={displayRef} className={className}>{value === undefined ? '—' : fmt(value, decimals)}</span>
+}
+
 function Sparkline({ points, color, height = 48 }: { points: number[]; color: string; height?: number }) {
-  if (points.length < 2) return null
-  const max = Math.max(...points) * 1.1 || 1
-  const min = Math.min(...points) * 0.9
-  const range = max - min || 1
-  const w = 300
-  const coords = points.map((v, i) => {
-    const x = (i / (points.length - 1)) * w
-    const y = height - ((v - min) / range) * (height - 4)
-    return `${x},${y}`
-  })
-  const line = coords.join(' ')
-  const area = `0,${height} ${line} ${w},${height}`
+  const pathData = useMemo(() => {
+    if (points.length < 2) return null
+    const max = Math.max(...points) * 1.1 || 1
+    const min = Math.min(...points) * 0.9
+    const range = max - min || 1
+    const w = 300
+    const coords = points.map((v, i) => {
+      const x = (i / (points.length - 1)) * w
+      const y = height - ((v - min) / range) * (height - 4)
+      return `${x},${y}`
+    })
+    return { line: coords.join(' '), area: `0,${height} ${coords.join(' ')} ${w},${height}`, w }
+  }, [points, color, height])
+
+  if (!pathData) return null
   return (
-    <svg viewBox={`0 0 ${w} ${height}`} className="w-full" style={{ height }} preserveAspectRatio="none">
-      <polygon points={area} fill={`url(#area-${color})`} />
-      <polyline points={line} fill="none" stroke={color} strokeWidth="2" />
+    <svg viewBox={`0 0 ${pathData.w} ${height}`} className="w-full" style={{ height }} preserveAspectRatio="none">
+      <polygon points={pathData.area} fill={`url(#area-${color})`} />
+      <polyline points={pathData.line} fill="none" stroke={color} strokeWidth="2" />
       <defs>
         <linearGradient id={`area-${color}`} x1="0" y1="0" x2="0" y2="1">
           <stop offset="0%" stopColor={color} stopOpacity="0.3" />
@@ -207,9 +248,10 @@ export default function HomePage() {
                 {testPhase === 'download' && <span className="w-1.5 h-1.5 rounded-full bg-orange-500 animate-pulse" />}
               </div>
               <div className="flex items-baseline gap-2">
-                <span className={`text-5xl font-bold tracking-tight transition-all duration-300 ${testPhase === 'download' ? 'text-orange-400' : 'text-white'}`}>
-                  {fmt(testPhase === 'download' || testPhase === 'upload' ? liveDownload : download)}
-                </span>
+                <AnimatedNumber
+                  value={testPhase === 'download' || testPhase === 'upload' ? liveDownload : download}
+                  className={`text-5xl font-bold tracking-tight ${testPhase === 'download' ? 'text-orange-400' : 'text-white'}`}
+                />
                 <span className="text-lg text-gray-400">Mbps</span>
               </div>
               {/* Live curve during download test */}
@@ -237,9 +279,10 @@ export default function HomePage() {
                 {testPhase === 'upload' && <span className="w-1.5 h-1.5 rounded-full bg-purple-500 animate-pulse" />}
               </div>
               <div className="flex items-baseline gap-2">
-                <span className={`text-3xl font-bold tracking-tight transition-all duration-300 ${testPhase === 'upload' ? 'text-purple-400' : liveUpload !== undefined || upload !== undefined ? 'text-white' : 'text-gray-600'}`}>
-                  {collecting ? fmt(liveUpload) : fmt(upload)}
-                </span>
+                <AnimatedNumber
+                  value={collecting ? liveUpload : upload}
+                  className={`text-3xl font-bold tracking-tight ${testPhase === 'upload' ? 'text-purple-400' : (liveUpload !== undefined || upload !== undefined) ? 'text-white' : 'text-gray-600'}`}
+                />
                 <span className="text-sm text-gray-400">Mbps</span>
               </div>
               {/* Live curve during upload test */}
