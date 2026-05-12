@@ -51,3 +51,16 @@ func TestOpenWrtRegistered(t *testing.T) {
 		t.Fatal("openwrt adapter not registered")
 	}
 }
+
+func TestTPLinkRegistered(t *testing.T) {
+	adapters := AllAdapters()
+	found := false
+	for _, a := range adapters {
+		if a.Name() == "tp-link" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("tp-link adapter not registered")
+	}
+}
