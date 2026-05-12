@@ -8,12 +8,14 @@ import (
 	"os/signal"
 	"path/filepath"
 	"syscall"
+	"time"
 
 	"github.com/Sikyy/Internet-doctor-Agent/internal/ai"
 	"github.com/Sikyy/Internet-doctor-Agent/internal/ai/llm"
 	"github.com/Sikyy/Internet-doctor-Agent/internal/config"
 	"github.com/Sikyy/Internet-doctor-Agent/internal/eventbus"
 	"github.com/Sikyy/Internet-doctor-Agent/internal/plugin"
+	"github.com/Sikyy/Internet-doctor-Agent/internal/router"
 	"github.com/Sikyy/Internet-doctor-Agent/internal/scheduler"
 	"github.com/Sikyy/Internet-doctor-Agent/internal/server"
 	"github.com/Sikyy/Internet-doctor-Agent/internal/storage"
@@ -69,6 +71,27 @@ func main() {
 	orchestrator := ai.NewOrchestrator(provider, contextBuilder, toolRegistry, bus, db, cfg.AI.MaxReActRounds, logger)
 
 	srv := server.NewServer(db, cfg, cfgPath, orchestrator, pluginMgr, logger, cfg.Server.Port)
+
+	if cfg.Router.GatewayIP != "" && cfg.Router.Brand != "" {
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+			defer cancel()
+			for _, a := range router.AllAdapters() {
+				if a.Name() == cfg.Router.Brand {
+					pass, _ := config.GetAPIKey("router")
+					if err := a.Login(ctx, router.Credentials{
+						IP: cfg.Router.GatewayIP, Username: cfg.Router.Username, Password: pass,
+					}); err == nil {
+						srv.SetRouterAdapter(a)
+						logger.Info("router connected", "brand", cfg.Router.Brand, "ip", cfg.Router.GatewayIP)
+					} else {
+						logger.Warn("router login failed", "error", err)
+					}
+					break
+				}
+			}
+		}()
+	}
 
 	bus.Subscribe("*", func(e eventbus.Event) {
 		srv.WSHub().Broadcast(e)
