@@ -1,5 +1,12 @@
 package server
 
+import (
+	"io/fs"
+	"net/http"
+
+	"github.com/Sikyy/Internet-doctor-Agent/web"
+)
+
 func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("GET /api/health", s.handleHealth)
 	s.mux.HandleFunc("GET /api/status", s.handleStatus)
@@ -12,4 +19,7 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("GET /api/config", s.handleGetConfig)
 	s.mux.HandleFunc("PUT /api/config", s.handleUpdateConfig)
 	s.mux.HandleFunc("/ws", s.wsHub.HandleWS)
+
+	distFS, _ := fs.Sub(web.StaticFiles, "dist")
+	s.mux.Handle("/", http.FileServer(http.FS(distFS)))
 }
