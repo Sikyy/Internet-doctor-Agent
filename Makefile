@@ -13,7 +13,8 @@ run: build
 	./bin/$(BINARY)
 
 proto:
-	protoc --go_out=. --go-grpc_out=. proto/plugin.proto
+	mkdir -p proto/pluginpb
+	protoc -I proto --go_out=paths=source_relative:proto/pluginpb --go-grpc_out=paths=source_relative:proto/pluginpb proto/plugin.proto
 
 clean:
 	rm -rf bin/

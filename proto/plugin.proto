@@ -1,0 +1,83 @@
+// proto/plugin.proto
+syntax = "proto3";
+package plugin;
+option go_package = "github.com/Sikyy/Internet-doctor-Agent/proto/pluginpb";
+
+service PluginService {
+  rpc Init(InitRequest) returns (StatusResponse);
+  rpc Start(Empty) returns (StatusResponse);
+  rpc Stop(Empty) returns (StatusResponse);
+  rpc HealthCheck(Empty) returns (HealthResponse);
+  rpc Collect(CollectRequest) returns (stream MetricData);
+  rpc Analyze(AnalyzeRequest) returns (AnalysisResult);
+  rpc Execute(ExecuteRequest) returns (ExecuteResponse);
+  rpc GetCapabilities(Empty) returns (Capabilities);
+}
+
+message Empty {}
+
+message InitRequest {
+  map<string, string> config = 1;
+}
+
+message StatusResponse {
+  bool ok = 1;
+  string message = 2;
+}
+
+message HealthResponse {
+  bool healthy = 1;
+  string status = 2;
+}
+
+message CollectRequest {
+  map<string, string> params = 1;
+}
+
+message MetricData {
+  string name = 1;
+  double value = 2;
+  string unit = 3;
+  map<string, string> tags = 4;
+  int64 timestamp_unix = 5;
+}
+
+message AnalyzeRequest {
+  repeated MetricData metrics = 1;
+  map<string, string> context = 2;
+}
+
+message AnalysisResult {
+  bool anomaly_detected = 1;
+  string summary = 2;
+  string severity = 3;
+  string details_json = 4;
+}
+
+message ExecuteRequest {
+  string action = 1;
+  map<string, string> params = 2;
+}
+
+message ExecuteResponse {
+  bool success = 1;
+  string message = 2;
+  string rollback_info = 3;
+}
+
+message Capabilities {
+  string name = 1;
+  string type = 2;
+  string version = 3;
+  repeated string platforms = 4;
+  string risk_level = 5;
+  repeated string publishes = 6;
+  repeated string subscribes = 7;
+  repeated ToolDef tools = 8;
+}
+
+message ToolDef {
+  string name = 1;
+  string description = 2;
+  string params_json_schema = 3;
+}
