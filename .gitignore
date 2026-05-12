@@ -1,0 +1,11 @@
+bin/
+*.db
+*.db-journal
+node_modules/
+web/dist/
+.env
+collector-*
+analyzer-*
+executor-*
+notifier-*
+doctord

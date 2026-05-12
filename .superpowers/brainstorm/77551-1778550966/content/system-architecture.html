@@ -1,0 +1,120 @@
+<h2>Internet Doctor — 系统架构总览</h2>
+<p class="subtitle">插件化分布式架构，Go + React 技术栈</p>
+
+<div class="mockup">
+  <div class="mockup-header">System Architecture</div>
+  <div class="mockup-body" style="padding: 2rem; font-family: monospace; font-size: 13px; line-height: 1.8;">
+
+    <div style="display: flex; gap: 1.5rem; justify-content: center; flex-wrap: wrap;">
+
+      <!-- Cloud Layer -->
+      <div style="flex: 1; min-width: 100%; background: rgba(139,92,246,0.08); border: 1px solid rgba(139,92,246,0.3); border-radius: 12px; padding: 1.2rem; margin-bottom: 0.5rem;">
+        <div style="color: #a78bfa; font-weight: bold; margin-bottom: 0.8rem; font-size: 14px;">☁️ 云端 AI 层</div>
+        <div style="display: flex; gap: 1rem; flex-wrap: wrap;">
+          <div style="background: rgba(139,92,246,0.15); padding: 0.6rem 1rem; border-radius: 8px; flex: 1; min-width: 150px; text-align: center;">
+            Claude / GPT / DeepSeek<br><span style="color: rgba(255,255,255,0.5); font-size: 11px;">用户自带 API Key</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Arrow -->
+      <div style="flex: 1; min-width: 100%; text-align: center; color: rgba(255,255,255,0.3); margin: -0.5rem 0;">▼ API 调用 ▲ 诊断结果</div>
+
+      <!-- Core Layer -->
+      <div style="flex: 1; min-width: 100%; background: rgba(59,130,246,0.08); border: 1px solid rgba(59,130,246,0.3); border-radius: 12px; padding: 1.2rem; margin-bottom: 0.5rem;">
+        <div style="color: #60a5fa; font-weight: bold; margin-bottom: 0.8rem; font-size: 14px;">🧠 Core 层（PC / NAS / 路由器）</div>
+        <div style="display: flex; gap: 0.8rem; flex-wrap: wrap;">
+          <div style="background: rgba(59,130,246,0.15); padding: 0.6rem 0.8rem; border-radius: 8px; flex: 1; min-width: 120px; text-align: center;">
+            <strong>内核</strong><br>
+            <span style="color: rgba(255,255,255,0.5); font-size: 11px;">插件管理 / 事件总线<br>配置管理 / 调度器</span>
+          </div>
+          <div style="background: rgba(59,130,246,0.15); padding: 0.6rem 0.8rem; border-radius: 8px; flex: 1; min-width: 120px; text-align: center;">
+            <strong>AI 编排器</strong><br>
+            <span style="color: rgba(255,255,255,0.5); font-size: 11px;">Prompt 构建 / 上下文管理<br>多模型适配 / 工具调用</span>
+          </div>
+          <div style="background: rgba(59,130,246,0.15); padding: 0.6rem 0.8rem; border-radius: 8px; flex: 1; min-width: 120px; text-align: center;">
+            <strong>Web 服务</strong><br>
+            <span style="color: rgba(255,255,255,0.5); font-size: 11px;">REST API / WebSocket<br>React Dashboard 托管</span>
+          </div>
+          <div style="background: rgba(59,130,246,0.15); padding: 0.6rem 0.8rem; border-radius: 8px; flex: 1; min-width: 120px; text-align: center;">
+            <strong>数据存储</strong><br>
+            <span style="color: rgba(255,255,255,0.5); font-size: 11px;">SQLite (指标/事件/配置)<br>本地存储，无外部依赖</span>
+          </div>
+        </div>
+        <div style="margin-top: 1rem; border-top: 1px dashed rgba(59,130,246,0.2); padding-top: 0.8rem;">
+          <div style="color: #60a5fa; font-size: 12px; margin-bottom: 0.5rem;">📦 插件区</div>
+          <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
+            <span style="background: rgba(59,130,246,0.1); padding: 0.3rem 0.7rem; border-radius: 6px; font-size: 11px; border: 1px solid rgba(59,130,246,0.15);">测速诊断</span>
+            <span style="background: rgba(59,130,246,0.1); padding: 0.3rem 0.7rem; border-radius: 6px; font-size: 11px; border: 1px solid rgba(59,130,246,0.15);">DNS 检测</span>
+            <span style="background: rgba(59,130,246,0.1); padding: 0.3rem 0.7rem; border-radius: 6px; font-size: 11px; border: 1px solid rgba(59,130,246,0.15);">WiFi 分析</span>
+            <span style="background: rgba(59,130,246,0.1); padding: 0.3rem 0.7rem; border-radius: 6px; font-size: 11px; border: 1px solid rgba(59,130,246,0.15);">路由器对接</span>
+            <span style="background: rgba(59,130,246,0.1); padding: 0.3rem 0.7rem; border-radius: 6px; font-size: 11px; border: 1px solid rgba(59,130,246,0.15);">应用识别</span>
+            <span style="background: rgba(59,130,246,0.1); padding: 0.3rem 0.7rem; border-radius: 6px; font-size: 11px; border: 1px solid rgba(59,130,246,0.15);">QoS 优化</span>
+            <span style="background: rgba(59,130,246,0.1); padding: 0.3rem 0.7rem; border-radius: 6px; font-size: 11px; border: 1px solid rgba(59,130,246,0.15);">社区插件...</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Arrow -->
+      <div style="flex: 1; min-width: 100%; text-align: center; color: rgba(255,255,255,0.3); margin: -0.5rem 0;">▼ 指令下发 ▲ 数据上报（gRPC / mDNS 发现）</div>
+
+      <!-- Agent Layer -->
+      <div style="flex: 1; min-width: 100%; background: rgba(16,185,129,0.08); border: 1px solid rgba(16,185,129,0.3); border-radius: 12px; padding: 1.2rem; margin-bottom: 0.5rem;">
+        <div style="color: #34d399; font-weight: bold; margin-bottom: 0.8rem; font-size: 14px;">📡 Agent 层（各终端设备）</div>
+        <div style="display: flex; gap: 0.8rem; flex-wrap: wrap;">
+          <div style="background: rgba(16,185,129,0.15); padding: 0.6rem 0.8rem; border-radius: 8px; flex: 1; min-width: 100px; text-align: center;">
+            <strong>路由器 Agent</strong><br>
+            <span style="color: rgba(255,255,255,0.5); font-size: 11px;">流量统计 / 设备列表<br>WiFi 信道 / 固件信息</span>
+          </div>
+          <div style="background: rgba(16,185,129,0.15); padding: 0.6rem 0.8rem; border-radius: 8px; flex: 1; min-width: 100px; text-align: center;">
+            <strong>PC/Mac Agent</strong><br>
+            <span style="color: rgba(255,255,255,0.5); font-size: 11px;">网卡状态 / DNS 配置<br>应用流量 / 系统信息</span>
+          </div>
+          <div style="background: rgba(16,185,129,0.15); padding: 0.6rem 0.8rem; border-radius: 8px; flex: 1; min-width: 100px; text-align: center;">
+            <strong>NAS Agent</strong><br>
+            <span style="color: rgba(255,255,255,0.5); font-size: 11px;">存储 IO / 网络吞吐<br>Docker 网络状态</span>
+          </div>
+          <div style="background: rgba(16,185,129,0.15); padding: 0.6rem 0.8rem; border-radius: 8px; flex: 1; min-width: 100px; text-align: center;">
+            <strong>手机 Agent</strong><br>
+            <span style="color: rgba(255,255,255,0.5); font-size: 11px;">WiFi 信号 / 延迟<br>通知接收 / 对话入口</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Arrow -->
+      <div style="flex: 1; min-width: 100%; text-align: center; color: rgba(255,255,255,0.3); margin: -0.5rem 0;">▼ 通知推送 / 操作确认</div>
+
+      <!-- User Layer -->
+      <div style="flex: 1; min-width: 100%; background: rgba(251,191,36,0.08); border: 1px solid rgba(251,191,36,0.3); border-radius: 12px; padding: 1.2rem;">
+        <div style="color: #fbbf24; font-weight: bold; margin-bottom: 0.8rem; font-size: 14px;">👤 用户交互层</div>
+        <div style="display: flex; gap: 0.8rem; flex-wrap: wrap;">
+          <div style="background: rgba(251,191,36,0.15); padding: 0.6rem 0.8rem; border-radius: 8px; flex: 1; min-width: 100px; text-align: center;">
+            <strong>Web Dashboard</strong><br>
+            <span style="color: rgba(255,255,255,0.5); font-size: 11px;">React 前端<br>简洁/高级双模式</span>
+          </div>
+          <div style="background: rgba(251,191,36,0.15); padding: 0.6rem 0.8rem; border-radius: 8px; flex: 1; min-width: 100px; text-align: center;">
+            <strong>AI 对话</strong><br>
+            <span style="color: rgba(255,255,255,0.5); font-size: 11px;">自然语言问诊<br>上下文感知</span>
+          </div>
+          <div style="background: rgba(251,191,36,0.15); padding: 0.6rem 0.8rem; border-radius: 8px; flex: 1; min-width: 100px; text-align: center;">
+            <strong>通知系统</strong><br>
+            <span style="color: rgba(255,255,255,0.5); font-size: 11px;">多端推送<br>操作确认 / 一键修复</span>
+          </div>
+          <div style="background: rgba(251,191,36,0.15); padding: 0.6rem 0.8rem; border-radius: 8px; flex: 1; min-width: 100px; text-align: center;">
+            <strong>网络拓扑图</strong><br>
+            <span style="color: rgba(255,255,255,0.5); font-size: 11px;">高级模式<br>实时状态可视化</span>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+</div>
+
+<div class="section" style="margin-top: 1.5rem; padding: 1rem 1.5rem; background: rgba(255,255,255,0.03); border-radius: 12px; border: 1px solid rgba(255,255,255,0.06); line-height: 1.8; color: rgba(255,255,255,0.7); font-size: 13px;">
+  <strong style="color: rgba(255,255,255,0.9);">关键设计决策：</strong><br>
+  • Core 内核与插件通过 <strong>gRPC + Unix Socket</strong> 通信（进程外插件），避免 Go 原生 plugin 的跨平台问题<br>
+  • Agent ↔ Core 通过 <strong>gRPC over mTLS</strong>，局域网内自动通过 mDNS 发现<br>
+  • 数据库用 <strong>SQLite</strong>，零依赖，嵌入式，适合家庭设备<br>
+  • AI 调用通过统一的 <strong>LLM Adapter 层</strong>，支持 Claude / GPT / DeepSeek 等多模型切换
+</div>

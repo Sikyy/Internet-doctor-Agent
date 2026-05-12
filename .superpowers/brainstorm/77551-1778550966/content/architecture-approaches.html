@@ -1,0 +1,91 @@
+<h2>Internet Doctor — 架构方案选择</h2>
+<p class="subtitle">三种 Core 架构思路，各有取舍。点击选择你倾向的方案。</p>
+
+<div class="options">
+  <div class="option" data-choice="a" onclick="toggleSelect(this)">
+    <div class="letter">A</div>
+    <div class="content">
+      <h3>单体架构 (Monolithic)</h3>
+      <p>Core 是一个 Go 二进制文件，包含所有功能：数据采集、AI 调度、Web 服务、通知推送。</p>
+      <div class="pros-cons">
+        <div class="pros">
+          <h4>优点</h4>
+          <ul>
+            <li>部署极简 — 一个文件跑起来就行</li>
+            <li>开发速度快，初期迭代方便</li>
+            <li>资源占用可控，适合低性能设备</li>
+          </ul>
+        </div>
+        <div class="cons">
+          <h4>缺点</h4>
+          <ul>
+            <li>社区贡献门槛高，改一个功能要理解全部</li>
+            <li>诊断能力扩展需要改核心代码</li>
+            <li>功能耦合，难以按需裁剪</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="option" data-choice="b" onclick="toggleSelect(this)">
+    <div class="letter">B</div>
+    <div class="content">
+      <h3>插件架构 (Plugin-based)</h3>
+      <p>Core 是一个轻量内核 + 插件系统。每种诊断能力是一个独立插件（测速插件、DNS 插件、WiFi 插件等）。</p>
+      <div class="pros-cons">
+        <div class="pros">
+          <h4>优点</h4>
+          <ul>
+            <li>社区友好 — 任何人可以写插件扩展诊断能力</li>
+            <li>按需加载，路由器上可以只装核心插件</li>
+            <li>自然映射问题域，每个网络场景一个插件</li>
+            <li>开源生态想象空间大</li>
+          </ul>
+        </div>
+        <div class="cons">
+          <h4>缺点</h4>
+          <ul>
+            <li>插件接口设计需要前期投入</li>
+            <li>插件间通信和依赖管理有复杂度</li>
+            <li>初期比单体多约 30% 开发量</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="option" data-choice="c" onclick="toggleSelect(this)">
+    <div class="letter">C</div>
+    <div class="content">
+      <h3>事件驱动微服务 (Event-driven)</h3>
+      <p>Core 拆分为独立服务：采集器、分析器、执行器、Web 服务，通过消息队列通信。</p>
+      <div class="pros-cons">
+        <div class="pros">
+          <h4>优点</h4>
+          <ul>
+            <li>各组件完全解耦，独立开发部署</li>
+            <li>可以针对单个服务扩容</li>
+            <li>最接近企业级架构</li>
+          </ul>
+        </div>
+        <div class="cons">
+          <h4>缺点</h4>
+          <ul>
+            <li>对家庭设备来说过度设计</li>
+            <li>需要消息队列（NATS/Redis），增加依赖和资源占用</li>
+            <li>部署运维复杂度高，不适合普通用户</li>
+            <li>开发周期最长</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="section" style="margin-top: 2rem; padding: 1.5rem; background: rgba(255,255,255,0.03); border-radius: 12px; border: 1px solid rgba(255,255,255,0.06);">
+  <h3>💡 推荐：方案 B — 插件架构</h3>
+  <p style="color: rgba(255,255,255,0.7); line-height: 1.6;">
+    对于一个开源项目来说，插件生态是最大的增长引擎。Go 的 plugin 机制或基于 gRPC/Unix Socket 的进程外插件都很成熟。初期多投入 30% 设计插件接口，换来的是社区可以无限扩展诊断能力——有人写小米路由器插件、有人写 UniFi 插件、有人写游戏加速插件。这正是开源项目的核心竞争力。
+  </p>
+</div>

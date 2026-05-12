@@ -1,0 +1,49 @@
+import type { Event, DiagnosisOutput, PluginInfo, AIConfig } from './types'
+
+const BASE = '/api'
+
+export async function fetchEvents(limit = 20): Promise<Event[]> {
+  const res = await fetch(`${BASE}/events?limit=${limit}`)
+  return res.json()
+}
+
+export async function fetchStatus() {
+  const res = await fetch(`${BASE}/status`)
+  return res.json()
+}
+
+export async function sendChat(message: string): Promise<DiagnosisOutput> {
+  const res = await fetch(`${BASE}/chat`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ message }),
+  })
+  return res.json()
+}
+
+export async function sendFeedback(diagnosisId: number, resolved: boolean) {
+  await fetch(`${BASE}/diagnosis/${diagnosisId}/feedback`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ resolved }),
+  })
+}
+
+export async function fetchPlugins(): Promise<PluginInfo[]> {
+  const res = await fetch(`${BASE}/plugins`)
+  return res.json()
+}
+
+export async function fetchConfig(): Promise<AIConfig> {
+  const res = await fetch(`${BASE}/config`)
+  return res.json()
+}
+
+export async function saveAIConfig(cfg: { provider: string; api_key?: string; model: string; ollama_url: string }) {
+  const res = await fetch(`${BASE}/config`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(cfg),
+  })
+  if (!res.ok) throw new Error('save failed')
+}

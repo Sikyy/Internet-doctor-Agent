@@ -1,0 +1,11 @@
+name: collector-ping
+version: 0.1.0
+type: collector
+description: Ping multiple targets including gateway and public DNS, measure latency and packet loss
+platforms: [linux, darwin, windows]
+schedule: "0 */5 * * * *"
+dependencies: []
+risk_level: low
+events:
+  publishes: [ping.result]
+  subscribes: [schedule.trigger]

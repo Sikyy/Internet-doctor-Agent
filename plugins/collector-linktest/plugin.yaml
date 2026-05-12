@@ -1,0 +1,11 @@
+name: collector-linktest
+version: 0.1.0
+type: collector
+description: Test LAN-to-gateway bandwidth by sending payload over TCP
+platforms: [linux, darwin, windows]
+schedule: "0 */30 * * * *"
+dependencies: []
+risk_level: low
+events:
+  publishes: [link.result]
+  subscribes: [schedule.trigger]

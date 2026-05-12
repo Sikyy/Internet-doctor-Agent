@@ -1,0 +1,10 @@
+name: analyzer-dns
+version: 0.1.0
+type: analyzer
+description: Analyze DNS metrics for high latency and potential hijacking or pollution
+platforms: [linux, darwin, windows]
+dependencies: []
+risk_level: low
+events:
+  publishes: []
+  subscribes: [dns.result]
