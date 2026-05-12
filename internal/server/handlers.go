@@ -6,6 +6,7 @@ import (
 	"strconv"
 
 	"github.com/Sikyy/Internet-doctor-Agent/internal/config"
+	"github.com/Sikyy/Internet-doctor-Agent/internal/storage"
 )
 
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
@@ -40,6 +41,9 @@ func (s *Server) handleGetEvents(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		http.Error(w, err.Error(), 500)
 		return
+	}
+	if events == nil {
+		events = []storage.Event{}
 	}
 	json.NewEncoder(w).Encode(events)
 }
