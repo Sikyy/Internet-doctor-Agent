@@ -1,5 +1,5 @@
 # Makefile
-.PHONY: build build-web build-all test run proto clean
+.PHONY: build build-web build-all build-plugins test run proto clean
 
 BINARY=doctord
 
@@ -8,6 +8,9 @@ build-web:
 
 build: build-web
 	go build -o bin/$(BINARY) ./cmd/doctord
+
+build-plugins:
+	go build -o plugins/collector-router/collector-router ./plugins/collector-router
 
 build-all: build-web
 	GOOS=darwin GOARCH=amd64 go build -o bin/doctord-darwin-amd64 ./cmd/doctord

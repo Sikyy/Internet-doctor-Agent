@@ -1,0 +1,11 @@
+name: collector-router
+version: 0.1.0
+type: collector
+description: Collect router status, connected devices, and WiFi info via RouterAdapter
+platforms: [linux, darwin, windows]
+schedule: "0 */2 * * * *"
+dependencies: []
+risk_level: low
+events:
+  publishes: [router.status, router.clients]
+  subscribes: [schedule.trigger]
