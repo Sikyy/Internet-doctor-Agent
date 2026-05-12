@@ -38,3 +38,9 @@ export interface AIConfig {
   model: string
   ollama_url: string
 }
+
+export interface ModelInfo {
+  id: string
+  recommended: boolean
+  description: string
+}

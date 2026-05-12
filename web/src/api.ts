@@ -1,4 +1,4 @@
-import type { Event, DiagnosisOutput, PluginInfo, AIConfig } from './types'
+import type { Event, DiagnosisOutput, PluginInfo, AIConfig, ModelInfo } from './types'
 
 const BASE = '/api'
 
@@ -46,4 +46,18 @@ export async function saveAIConfig(cfg: { provider: string; api_key?: string; mo
     body: JSON.stringify(cfg),
   })
   if (!res.ok) throw new Error('save failed')
+}
+
+export async function verifyAPIKey(provider: string, apiKey: string): Promise<{ valid: boolean; error?: string }> {
+  const res = await fetch(`${BASE}/config/verify`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ provider, api_key: apiKey }),
+  })
+  return res.json()
+}
+
+export async function fetchModels(provider: string): Promise<ModelInfo[]> {
+  const res = await fetch(`${BASE}/config/models?provider=${provider}`)
+  return res.json()
 }

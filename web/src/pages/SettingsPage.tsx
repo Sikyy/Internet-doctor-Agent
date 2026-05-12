@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
-import { fetchPlugins, fetchConfig, saveAIConfig } from '../api'
-import type { PluginInfo, AIConfig } from '../types'
+import { fetchPlugins, fetchConfig, saveAIConfig, verifyAPIKey, fetchModels } from '../api'
+import type { PluginInfo, AIConfig, ModelInfo } from '../types'
 
 export default function SettingsPage() {
   const [plugins, setPlugins] = useState<PluginInfo[]>([])
@@ -8,11 +8,49 @@ export default function SettingsPage() {
   const [apiKeyInput, setApiKeyInput] = useState('')
   const [saving, setSaving] = useState(false)
   const [saveMsg, setSaveMsg] = useState('')
+  const [verifying, setVerifying] = useState(false)
+  const [verifyResult, setVerifyResult] = useState<{ valid: boolean; error?: string } | null>(null)
+  const [models, setModels] = useState<ModelInfo[]>([])
+  const [loadingModels, setLoadingModels] = useState(false)
 
   useEffect(() => {
     fetchPlugins().then(setPlugins)
-    fetchConfig().then(setAiConfig)
+    fetchConfig().then(cfg => {
+      setAiConfig(cfg)
+      loadModels(cfg.provider)
+    })
   }, [])
+
+  async function loadModels(provider: string) {
+    setLoadingModels(true)
+    try {
+      const m = await fetchModels(provider)
+      setModels(m)
+    } catch {
+      setModels([])
+    }
+    setLoadingModels(false)
+  }
+
+  function handleProviderChange(provider: string) {
+    setAiConfig(prev => ({ ...prev, provider, model: '' }))
+    setVerifyResult(null)
+    setApiKeyInput('')
+    loadModels(provider)
+  }
+
+  async function handleVerify() {
+    setVerifying(true)
+    setVerifyResult(null)
+    try {
+      const keyToVerify = apiKeyInput || undefined
+      const result = await verifyAPIKey(aiConfig.provider, keyToVerify || '')
+      setVerifyResult(result)
+    } catch {
+      setVerifyResult({ valid: false, error: 'Verification request failed' })
+    }
+    setVerifying(false)
+  }
 
   async function handleSaveAI() {
     setSaving(true)
@@ -34,6 +72,8 @@ export default function SettingsPage() {
     setSaving(false)
   }
 
+  const recommendedModel = models.find(m => m.recommended)
+
   return (
     <div className="space-y-8">
       <section>
@@ -44,7 +84,7 @@ export default function SettingsPage() {
             <select
               className="bg-gray-700 text-white rounded px-3 py-2 text-sm w-full"
               value={aiConfig.provider}
-              onChange={e => setAiConfig(prev => ({ ...prev, provider: e.target.value }))}
+              onChange={e => handleProviderChange(e.target.value)}
             >
               <option value="ollama">Ollama (local, free)</option>
               <option value="claude">Claude</option>
@@ -55,38 +95,88 @@ export default function SettingsPage() {
           {aiConfig.provider === 'ollama' ? (
             <div>
               <label className="text-sm text-gray-400 block mb-1">Ollama URL</label>
-              <input
-                type="text"
-                className="bg-gray-700 text-white rounded px-3 py-2 text-sm w-full"
-                value={aiConfig.ollama_url}
-                onChange={e => setAiConfig(prev => ({ ...prev, ollama_url: e.target.value }))}
-                placeholder="http://localhost:11434"
-              />
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  className="bg-gray-700 text-white rounded px-3 py-2 text-sm flex-1"
+                  value={aiConfig.ollama_url}
+                  onChange={e => setAiConfig(prev => ({ ...prev, ollama_url: e.target.value }))}
+                  placeholder="http://localhost:11434"
+                />
+                <button
+                  className="bg-gray-600 hover:bg-gray-500 text-white text-sm px-3 py-2 rounded disabled:opacity-50"
+                  onClick={handleVerify}
+                  disabled={verifying}
+                >
+                  {verifying ? 'Testing...' : 'Test'}
+                </button>
+              </div>
+              {verifyResult && (
+                <p className={`text-xs mt-1 ${verifyResult.valid ? 'text-green-400' : 'text-red-400'}`}>
+                  {verifyResult.valid ? 'Ollama is reachable' : verifyResult.error}
+                </p>
+              )}
             </div>
           ) : (
             <div>
               <label className="text-sm text-gray-400 block mb-1">
                 API Key {aiConfig.api_key_set && <span className="text-green-400 ml-1">(configured)</span>}
               </label>
-              <input
-                type="password"
-                className="bg-gray-700 text-white rounded px-3 py-2 text-sm w-full"
-                value={apiKeyInput}
-                onChange={e => setApiKeyInput(e.target.value)}
-                placeholder={aiConfig.api_key_set ? 'Enter new key to replace' : 'Enter API key'}
-              />
+              <div className="flex gap-2">
+                <input
+                  type="password"
+                  className="bg-gray-700 text-white rounded px-3 py-2 text-sm flex-1"
+                  value={apiKeyInput}
+                  onChange={e => { setApiKeyInput(e.target.value); setVerifyResult(null) }}
+                  placeholder={aiConfig.api_key_set ? 'Enter new key to replace' : 'Enter API key'}
+                />
+                <button
+                  className="bg-gray-600 hover:bg-gray-500 text-white text-sm px-3 py-2 rounded disabled:opacity-50"
+                  onClick={handleVerify}
+                  disabled={verifying || (!apiKeyInput && !aiConfig.api_key_set)}
+                >
+                  {verifying ? 'Verifying...' : 'Verify'}
+                </button>
+              </div>
+              {verifyResult && (
+                <p className={`text-xs mt-1 ${verifyResult.valid ? 'text-green-400' : 'text-red-400'}`}>
+                  {verifyResult.valid ? 'API key is valid' : verifyResult.error}
+                </p>
+              )}
             </div>
           )}
 
           <div>
-            <label className="text-sm text-gray-400 block mb-1">Model (optional)</label>
-            <input
-              type="text"
-              className="bg-gray-700 text-white rounded px-3 py-2 text-sm w-full"
-              value={aiConfig.model}
-              onChange={e => setAiConfig(prev => ({ ...prev, model: e.target.value }))}
-              placeholder={aiConfig.provider === 'ollama' ? 'qwen2.5:7b' : aiConfig.provider === 'claude' ? 'claude-sonnet-4-20250514' : 'gpt-4o'}
-            />
+            <label className="text-sm text-gray-400 block mb-1">
+              Model
+              {recommendedModel && !aiConfig.model && (
+                <span className="text-blue-400 ml-1">(recommended: {recommendedModel.id})</span>
+              )}
+            </label>
+            {loadingModels ? (
+              <div className="bg-gray-700 text-gray-500 rounded px-3 py-2 text-sm">Loading models...</div>
+            ) : models.length > 0 ? (
+              <select
+                className="bg-gray-700 text-white rounded px-3 py-2 text-sm w-full"
+                value={aiConfig.model}
+                onChange={e => setAiConfig(prev => ({ ...prev, model: e.target.value }))}
+              >
+                <option value="">Auto (use recommended)</option>
+                {models.map(m => (
+                  <option key={m.id} value={m.id}>
+                    {m.recommended ? '⭐ ' : ''}{m.id} — {m.description}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <input
+                type="text"
+                className="bg-gray-700 text-white rounded px-3 py-2 text-sm w-full"
+                value={aiConfig.model}
+                onChange={e => setAiConfig(prev => ({ ...prev, model: e.target.value }))}
+                placeholder="Enter model name"
+              />
+            )}
           </div>
 
           <div className="flex items-center gap-3">

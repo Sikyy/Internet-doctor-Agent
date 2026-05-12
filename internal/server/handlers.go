@@ -2,8 +2,12 @@ package server
 
 import (
 	"encoding/json"
+	"fmt"
+	"io"
 	"net/http"
 	"strconv"
+	"strings"
+	"time"
 
 	"github.com/Sikyy/Internet-doctor-Agent/internal/config"
 	"github.com/Sikyy/Internet-doctor-Agent/internal/storage"
@@ -181,4 +185,120 @@ func (s *Server) handleUpdateConfig(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	json.NewEncoder(w).Encode(map[string]string{"status": "ok"})
+}
+
+func (s *Server) handleVerifyAPIKey(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Provider string `json:"provider"`
+		APIKey   string `json:"api_key"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "invalid request", 400)
+		return
+	}
+
+	client := &http.Client{Timeout: 15 * time.Second}
+	var apiReq *http.Request
+
+	switch req.Provider {
+	case "claude":
+		apiReq, _ = http.NewRequest("POST", "https://api.anthropic.com/v1/messages", strings.NewReader(
+			`{"model":"claude-haiku-4-5-20251001","max_tokens":1,"messages":[{"role":"user","content":"hi"}]}`,
+		))
+		apiReq.Header.Set("x-api-key", req.APIKey)
+		apiReq.Header.Set("anthropic-version", "2023-06-01")
+		apiReq.Header.Set("content-type", "application/json")
+	case "openai":
+		apiReq, _ = http.NewRequest("GET", "https://api.openai.com/v1/models", nil)
+		apiReq.Header.Set("Authorization", "Bearer "+req.APIKey)
+	case "ollama":
+		ollamaURL := "http://localhost:11434"
+		if s.cfg != nil && s.cfg.AI.OllamaURL != "" {
+			ollamaURL = s.cfg.AI.OllamaURL
+		}
+		apiReq, _ = http.NewRequest("GET", ollamaURL+"/api/tags", nil)
+	default:
+		http.Error(w, "unknown provider", 400)
+		return
+	}
+
+	resp, err := client.Do(apiReq)
+	if err != nil {
+		json.NewEncoder(w).Encode(map[string]any{"valid": false, "error": "Connection failed: " + err.Error()})
+		return
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode == 401 || resp.StatusCode == 403 {
+		json.NewEncoder(w).Encode(map[string]any{"valid": false, "error": "Invalid API key"})
+		return
+	}
+	if resp.StatusCode >= 400 {
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+		json.NewEncoder(w).Encode(map[string]any{"valid": false, "error": fmt.Sprintf("API error (%d): %s", resp.StatusCode, string(body))})
+		return
+	}
+	json.NewEncoder(w).Encode(map[string]any{"valid": true})
+}
+
+type modelInfo struct {
+	ID          string `json:"id"`
+	Recommended bool   `json:"recommended"`
+	Description string `json:"description"`
+}
+
+func (s *Server) handleListModels(w http.ResponseWriter, r *http.Request) {
+	provider := r.URL.Query().Get("provider")
+
+	switch provider {
+	case "claude":
+		json.NewEncoder(w).Encode([]modelInfo{
+			{ID: "claude-sonnet-4-20250514", Recommended: true, Description: "Best balance of speed and quality"},
+			{ID: "claude-haiku-4-5-20251001", Recommended: false, Description: "Fastest, lowest cost"},
+			{ID: "claude-opus-4-20250514", Recommended: false, Description: "Most capable, highest cost"},
+		})
+	case "openai":
+		json.NewEncoder(w).Encode([]modelInfo{
+			{ID: "gpt-4o", Recommended: true, Description: "Best overall model"},
+			{ID: "gpt-4o-mini", Recommended: false, Description: "Fast and affordable"},
+			{ID: "gpt-4.1", Recommended: false, Description: "Latest flagship"},
+			{ID: "gpt-4.1-mini", Recommended: false, Description: "Latest fast model"},
+		})
+	case "ollama":
+		ollamaURL := "http://localhost:11434"
+		if s.cfg != nil && s.cfg.AI.OllamaURL != "" {
+			ollamaURL = s.cfg.AI.OllamaURL
+		}
+		client := &http.Client{Timeout: 5 * time.Second}
+		resp, err := client.Get(ollamaURL + "/api/tags")
+		if err != nil {
+			json.NewEncoder(w).Encode([]modelInfo{
+				{ID: "qwen2.5:7b", Recommended: true, Description: "Recommended — run: ollama pull qwen2.5:7b"},
+				{ID: "llama3.1:8b", Recommended: false, Description: "General purpose — run: ollama pull llama3.1:8b"},
+			})
+			return
+		}
+		defer resp.Body.Close()
+		var tagResp struct {
+			Models []struct {
+				Name string `json:"name"`
+				Size int64  `json:"size"`
+			} `json:"models"`
+		}
+		if err := json.NewDecoder(resp.Body).Decode(&tagResp); err != nil || len(tagResp.Models) == 0 {
+			json.NewEncoder(w).Encode([]modelInfo{
+				{ID: "qwen2.5:7b", Recommended: true, Description: "Recommended — run: ollama pull qwen2.5:7b"},
+			})
+			return
+		}
+		models := make([]modelInfo, 0, len(tagResp.Models))
+		for _, m := range tagResp.Models {
+			desc := fmt.Sprintf("%.1f GB", float64(m.Size)/1e9)
+			recommended := strings.Contains(m.Name, "qwen") || strings.Contains(m.Name, "llama")
+			models = append(models, modelInfo{ID: m.Name, Recommended: recommended, Description: desc})
+		}
+		json.NewEncoder(w).Encode(models)
+	default:
+		json.NewEncoder(w).Encode([]modelInfo{})
+	}
 }
