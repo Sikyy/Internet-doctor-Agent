@@ -1,0 +1,14 @@
+name: executor-dns
+version: "0.1.0"
+description: "Switch system DNS servers with automatic rollback"
+type: executor
+risk_level: low
+publishes:
+  - action.completed
+tools:
+  - name: switch_dns
+    description: "Switch system DNS server to a specified address"
+    params_json_schema: '{"type":"object","properties":{"dns_server":{"type":"string","description":"DNS server IP"},"interface":{"type":"string","description":"Network interface (optional)"}},"required":["dns_server"]}'
+  - name: rollback_dns
+    description: "Restore DNS to the previous configuration"
+    params_json_schema: '{"type":"object","properties":{}}'
