@@ -3,6 +3,7 @@ package router
 import (
 	"context"
 	"testing"
+	"time"
 )
 
 type mockAdapter struct{}
@@ -26,5 +27,14 @@ func TestRegistryRoundTrip(t *testing.T) {
 	}
 	if !found {
 		t.Fatal("mock adapter not found in registry")
+	}
+}
+
+func TestDetectTimeout(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	_, _, err := AutoDetect(ctx, "192.0.2.1")
+	if err == nil {
+		t.Fatal("expected error for unreachable host")
 	}
 }
