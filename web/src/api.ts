@@ -57,11 +57,13 @@ export async function verifyAPIKey(provider: string, apiKey: string, baseURL?: s
   return res.json()
 }
 
-export async function fetchModels(provider: string, baseURL?: string, apiKey?: string, format?: string): Promise<ModelInfo[]> {
+export async function fetchModels(provider: string, baseURL?: string, apiKey?: string, format?: string): Promise<{ models: ModelInfo[]; error?: string }> {
   const res = await fetch(`${BASE}/config/models`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ provider, base_url: baseURL, api_key: apiKey, format }),
   })
-  return res.json()
+  const data = await res.json()
+  if (Array.isArray(data)) return { models: data }
+  return { models: data.models || [], error: data.error }
 }

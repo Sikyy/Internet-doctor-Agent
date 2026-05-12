@@ -15,6 +15,7 @@ export default function SettingsPage() {
   const [verifyResult, setVerifyResult] = useState<{ valid: boolean; error?: string } | null>(null)
   const [models, setModels] = useState<ModelInfo[]>([])
   const [loadingModels, setLoadingModels] = useState(false)
+  const [modelError, setModelError] = useState('')
 
   useEffect(() => {
     fetchPlugins().then(setPlugins)
@@ -26,11 +27,14 @@ export default function SettingsPage() {
 
   async function loadModels(provider: string, baseURL?: string, format?: string, apiKey?: string) {
     setLoadingModels(true)
+    setModelError('')
     try {
-      const m = await fetchModels(provider, baseURL, apiKey, format)
-      setModels(m)
+      const result = await fetchModels(provider, baseURL, apiKey, format)
+      setModels(result.models)
+      if (result.error) setModelError(result.error)
     } catch {
       setModels([])
+      setModelError('Failed to fetch models')
     }
     setLoadingModels(false)
   }
@@ -239,6 +243,9 @@ export default function SettingsPage() {
                 </button>
               )}
             </div>
+            {modelError && (
+              <p className="text-xs text-red-400 mt-1">{modelError}</p>
+            )}
           </div>
 
           <div className="flex items-center gap-3">

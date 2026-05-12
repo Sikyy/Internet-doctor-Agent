@@ -230,6 +230,11 @@ func (s *Server) handleVerifyAPIKey(w http.ResponseWriter, r *http.Request) {
 		}
 		apiReq, _ = http.NewRequest("GET", ollamaURL+"/api/tags", nil)
 	case "custom":
+		if req.APIKey == "" {
+			if saved, err := config.GetAPIKey("custom"); err == nil {
+				req.APIKey = saved
+			}
+		}
 		if req.BaseURL == "" {
 			json.NewEncoder(w).Encode(map[string]any{"valid": false, "error": "Base URL is required"})
 			return
@@ -243,8 +248,25 @@ func (s *Server) handleVerifyAPIKey(w http.ResponseWriter, r *http.Request) {
 			apiReq.Header.Set("anthropic-version", "2023-06-01")
 			apiReq.Header.Set("content-type", "application/json")
 		} else {
-			apiReq, _ = http.NewRequest("GET", baseURL+"/models", nil)
-			apiReq.Header.Set("Authorization", "Bearer "+req.APIKey)
+			for _, path := range []string{"/models", "/v1/models"} {
+				testReq, _ := http.NewRequest("GET", baseURL+path, nil)
+				testReq.Header.Set("Authorization", "Bearer "+req.APIKey)
+				resp, err := client.Do(testReq)
+				if err != nil {
+					continue
+				}
+				defer resp.Body.Close()
+				if resp.StatusCode == 401 || resp.StatusCode == 403 {
+					json.NewEncoder(w).Encode(map[string]any{"valid": false, "error": "Invalid API key"})
+					return
+				}
+				if resp.StatusCode < 400 {
+					json.NewEncoder(w).Encode(map[string]any{"valid": true})
+					return
+				}
+			}
+			json.NewEncoder(w).Encode(map[string]any{"valid": false, "error": "Could not reach API at " + baseURL})
+			return
 		}
 	default:
 		http.Error(w, "unknown provider", 400)
@@ -340,6 +362,11 @@ func (s *Server) handleListModels(w http.ResponseWriter, r *http.Request) {
 	case "custom":
 		baseURL := body.BaseURL
 		apiKey := body.APIKey
+		if apiKey == "" {
+			if saved, err := config.GetAPIKey("custom"); err == nil {
+				apiKey = saved
+			}
+		}
 		format := body.Format
 		if baseURL == "" {
 			json.NewEncoder(w).Encode([]modelInfo{})
@@ -355,29 +382,54 @@ func (s *Server) handleListModels(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		client := &http.Client{Timeout: 10 * time.Second}
-		req, _ := http.NewRequest("GET", baseURL+"/models", nil)
-		if apiKey != "" {
-			req.Header.Set("Authorization", "Bearer "+apiKey)
-		}
-		resp, err := client.Do(req)
-		if err != nil {
-			json.NewEncoder(w).Encode([]modelInfo{})
-			return
-		}
-		defer resp.Body.Close()
-		var modelsResp struct {
-			Data []struct {
+		paths := []string{"/models", "/v1/models"}
+		var models []modelInfo
+		var lastErr string
+		for _, path := range paths {
+			req, _ := http.NewRequest("GET", baseURL+path, nil)
+			if apiKey != "" {
+				req.Header.Set("Authorization", "Bearer "+apiKey)
+			}
+			resp, err := client.Do(req)
+			if err != nil {
+				lastErr = "Connection failed: " + err.Error()
+				continue
+			}
+			if resp.StatusCode >= 400 {
+				errBody, _ := io.ReadAll(io.LimitReader(resp.Body, 256))
+				resp.Body.Close()
+				lastErr = fmt.Sprintf("%s%s returned %d: %s", baseURL, path, resp.StatusCode, string(errBody))
+				continue
+			}
+			rawBody, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+			resp.Body.Close()
+			var wrapped struct {
+				Data []struct {
+					ID      string `json:"id"`
+					OwnedBy string `json:"owned_by"`
+				} `json:"data"`
+			}
+			if json.Unmarshal(rawBody, &wrapped) == nil && len(wrapped.Data) > 0 {
+				for _, m := range wrapped.Data {
+					models = append(models, modelInfo{ID: m.ID, Description: m.OwnedBy})
+				}
+				break
+			}
+			var flat []struct {
 				ID      string `json:"id"`
 				OwnedBy string `json:"owned_by"`
-			} `json:"data"`
+			}
+			if json.Unmarshal(rawBody, &flat) == nil && len(flat) > 0 {
+				for _, m := range flat {
+					models = append(models, modelInfo{ID: m.ID, Description: m.OwnedBy})
+				}
+				break
+			}
+			lastErr = fmt.Sprintf("%s%s returned unexpected format", baseURL, path)
 		}
-		if err := json.NewDecoder(resp.Body).Decode(&modelsResp); err != nil || len(modelsResp.Data) == 0 {
-			json.NewEncoder(w).Encode([]modelInfo{})
+		if len(models) == 0 && lastErr != "" {
+			json.NewEncoder(w).Encode(map[string]any{"error": lastErr, "models": []modelInfo{}})
 			return
-		}
-		models := make([]modelInfo, 0, len(modelsResp.Data))
-		for _, m := range modelsResp.Data {
-			models = append(models, modelInfo{ID: m.ID, Description: m.OwnedBy})
 		}
 		json.NewEncoder(w).Encode(models)
 	default:
