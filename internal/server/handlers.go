@@ -506,6 +506,22 @@ func (s *Server) handleCollect(w http.ResponseWriter, r *http.Request) {
 			if err != nil {
 				break
 			}
+
+			phase := ""
+			if md.Tags != nil {
+				phase = md.Tags["phase"]
+			}
+
+			if phase == "progress" {
+				s.wsHub.Broadcast(map[string]any{
+					"type":  "speed_progress",
+					"metric": md.Name,
+					"value":  md.Value,
+					"unit":   md.Unit,
+				})
+				continue
+			}
+
 			metric := &storage.Metric{
 				PluginName: inst.Manifest.Name,
 				Name:       md.Name,

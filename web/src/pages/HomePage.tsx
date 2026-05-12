@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback } from 'react'
+import { useEffect, useState, useCallback, useRef } from 'react'
 import { Link } from 'react-router-dom'
 import EventCard from '../components/EventCard'
 import { fetchEvents, fetchDashboard, runCollect, fetchNetworkInfo, fetchMetricHistory } from '../api'
@@ -10,6 +10,8 @@ function fmt(v: number | undefined, d = 1): string {
   const factor = 10 ** d
   return (Math.round(v * factor) / factor).toString()
 }
+
+type TestPhase = 'idle' | 'download' | 'upload' | 'other' | 'done'
 
 function Sparkline({ points, color, height = 48 }: { points: number[]; color: string; height?: number }) {
   if (points.length < 2) return null
@@ -73,7 +75,12 @@ export default function HomePage() {
   const [dlHistory, setDlHistory] = useState<number[]>([])
   const [ulHistory, setUlHistory] = useState<number[]>([])
   const [collecting, setCollecting] = useState(false)
-  const [testPhase, setTestPhase] = useState('')
+  const [testPhase, setTestPhase] = useState<TestPhase>('idle')
+  const [liveDownload, setLiveDownload] = useState<number | undefined>()
+  const [liveUpload, setLiveUpload] = useState<number | undefined>()
+  const [liveDlCurve, setLiveDlCurve] = useState<number[]>([])
+  const [liveUlCurve, setLiveUlCurve] = useState<number[]>([])
+  const collectingRef = useRef(false)
 
   const load = async () => {
     const [evts, dash, info] = await Promise.all([
@@ -82,7 +89,6 @@ export default function HomePage() {
     setEvents(evts)
     setDashboard(dash)
     setNetInfo(info)
-    // Load history
     const [dlH, ulH] = await Promise.all([
       fetchMetricHistory('download_speed', 24),
       fetchMetricHistory('upload_speed', 24),
@@ -94,24 +100,39 @@ export default function HomePage() {
   useEffect(() => { load() }, [])
 
   const handleWS = useCallback((data: any) => {
+    if (data.type === 'speed_progress') {
+      if (data.metric === 'download_speed') {
+        setTestPhase('download')
+        setLiveDownload(data.value)
+        setLiveDlCurve(prev => [...prev, data.value])
+      } else if (data.metric === 'upload_speed') {
+        setTestPhase('upload')
+        setLiveUpload(data.value)
+        setLiveUlCurve(prev => [...prev, data.value])
+      }
+      return
+    }
     if (data.type) setEvents(prev => [data, ...prev].slice(0, 20))
   }, [])
 
   useWebSocket(handleWS)
 
   async function handleCollect() {
+    if (collectingRef.current) return
+    collectingRef.current = true
     setCollecting(true)
-    setTestPhase('Measuring latency...')
-    const t1 = setTimeout(() => setTestPhase('Testing download speed...'), 3000)
-    const t2 = setTimeout(() => setTestPhase('Testing upload speed...'), 8000)
-    const t3 = setTimeout(() => setTestPhase('Checking DNS...'), 14000)
+    setTestPhase('other')
+    setLiveDownload(undefined)
+    setLiveUpload(undefined)
+    setLiveDlCurve([])
+    setLiveUlCurve([])
     try {
       await runCollect()
       await load()
     } catch { /* ignore */ }
-    clearTimeout(t1); clearTimeout(t2); clearTimeout(t3)
     setCollecting(false)
-    setTestPhase('')
+    setTestPhase('idle')
+    collectingRef.current = false
   }
 
   const m = dashboard?.metrics || {}
@@ -174,27 +195,31 @@ export default function HomePage() {
         </div>
       </div>
 
-      {/* Testing animation */}
-      {collecting && (
-        <div className="bg-gray-800/50 rounded-xl p-8 text-center border border-gray-700/50">
-          <div className="w-12 h-12 mx-auto mb-3 rounded-full border-3 border-orange-500/30 border-t-orange-500 animate-spin" />
-          <div className="text-sm text-gray-400">{testPhase}</div>
-        </div>
-      )}
-
-      {/* Speed Results */}
-      {dashboard?.has_data && !collecting && (
+      {/* Speed Results — always visible when has_data or testing */}
+      {(dashboard?.has_data || collecting) && (
         <div className="grid grid-cols-1 md:grid-cols-5 gap-6">
           {/* Left: Download & Upload */}
           <div className="md:col-span-3 space-y-6">
             {/* Download */}
             <div>
-              <div className="text-sm text-gray-400 mb-1">Download</div>
+              <div className="flex items-center gap-2 mb-1">
+                <span className="text-sm text-gray-400">Download</span>
+                {testPhase === 'download' && <span className="w-1.5 h-1.5 rounded-full bg-orange-500 animate-pulse" />}
+              </div>
               <div className="flex items-baseline gap-2">
-                <span className="text-5xl font-bold text-white tracking-tight">{fmt(download)}</span>
+                <span className={`text-5xl font-bold tracking-tight transition-all duration-300 ${testPhase === 'download' ? 'text-orange-400' : 'text-white'}`}>
+                  {fmt(testPhase === 'download' || testPhase === 'upload' ? liveDownload : download)}
+                </span>
                 <span className="text-lg text-gray-400">Mbps</span>
               </div>
-              {dlHistory.length >= 2 && (
+              {/* Live curve during download test */}
+              {collecting && liveDlCurve.length >= 2 && (
+                <div className="mt-2">
+                  <Sparkline points={liveDlCurve} color="#f97316" />
+                </div>
+              )}
+              {/* Historical sparkline when idle */}
+              {!collecting && dlHistory.length >= 2 && (
                 <div className="mt-2">
                   <Sparkline points={dlHistory} color="#f97316" />
                   <div className="flex justify-between text-xs text-gray-600 mt-0.5">
@@ -207,17 +232,37 @@ export default function HomePage() {
 
             {/* Upload */}
             <div>
-              <div className="text-sm text-gray-400 mb-1">Upload</div>
+              <div className="flex items-center gap-2 mb-1">
+                <span className="text-sm text-gray-400">Upload</span>
+                {testPhase === 'upload' && <span className="w-1.5 h-1.5 rounded-full bg-purple-500 animate-pulse" />}
+              </div>
               <div className="flex items-baseline gap-2">
-                <span className={`text-3xl font-bold tracking-tight ${upload !== undefined ? 'text-white' : 'text-gray-600'}`}>{fmt(upload)}</span>
+                <span className={`text-3xl font-bold tracking-tight transition-all duration-300 ${testPhase === 'upload' ? 'text-purple-400' : liveUpload !== undefined || upload !== undefined ? 'text-white' : 'text-gray-600'}`}>
+                  {collecting ? fmt(liveUpload) : fmt(upload)}
+                </span>
                 <span className="text-sm text-gray-400">Mbps</span>
               </div>
-              {ulHistory.length >= 2 && (
+              {/* Live curve during upload test */}
+              {collecting && liveUlCurve.length >= 2 && (
+                <div className="mt-2">
+                  <Sparkline points={liveUlCurve} color="#a855f7" height={36} />
+                </div>
+              )}
+              {/* Historical sparkline when idle */}
+              {!collecting && ulHistory.length >= 2 && (
                 <div className="mt-2">
                   <Sparkline points={ulHistory} color="#a855f7" height={36} />
                 </div>
               )}
             </div>
+
+            {/* Phase indicator during other collectors */}
+            {collecting && testPhase === 'other' && (
+              <div className="flex items-center gap-2 text-sm text-gray-500">
+                <span className="w-1.5 h-1.5 rounded-full bg-gray-500 animate-pulse" />
+                Measuring network...
+              </div>
+            )}
           </div>
 
           {/* Right: Latency, Loss, DNS */}

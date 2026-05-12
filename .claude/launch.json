@@ -5,7 +5,8 @@
       "name": "doctord",
       "runtimeExecutable": "./bin/doctord",
       "runtimeArgs": [],
-      "port": 8120
+      "port": 8120,
+      "autoPort": false
     }
   ]
 }
