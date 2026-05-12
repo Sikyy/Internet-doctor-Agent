@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -12,7 +13,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Sikyy/Internet-doctor-Agent/internal/ai/llm"
 	"github.com/Sikyy/Internet-doctor-Agent/internal/config"
+	"github.com/Sikyy/Internet-doctor-Agent/internal/router"
 	"github.com/Sikyy/Internet-doctor-Agent/internal/storage"
 	pb "github.com/Sikyy/Internet-doctor-Agent/proto/pluginpb"
 )
@@ -198,6 +201,27 @@ func (s *Server) handleUpdateConfig(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "failed to save config: "+err.Error(), 500)
 		return
 	}
+
+	var newProvider llm.Provider
+	switch s.cfg.AI.Provider {
+	case "claude":
+		apiKey, _ := config.GetAPIKey("claude")
+		newProvider = llm.NewClaude(apiKey, s.cfg.AI.Model)
+	case "openai":
+		apiKey, _ := config.GetAPIKey("openai")
+		newProvider = llm.NewOpenAI(apiKey, s.cfg.AI.Model)
+	case "custom":
+		apiKey, _ := config.GetAPIKey("custom")
+		if s.cfg.AI.CustomFormat == "claude" {
+			newProvider = llm.NewClaudeWithBase(apiKey, s.cfg.AI.Model, s.cfg.AI.CustomBaseURL)
+		} else {
+			newProvider = llm.NewOpenAIWithBase(apiKey, s.cfg.AI.Model, s.cfg.AI.CustomBaseURL)
+		}
+	default:
+		newProvider = llm.NewOllama(s.cfg.AI.OllamaURL, s.cfg.AI.Model)
+	}
+	s.orchestrator.SetProvider(newProvider)
+
 	json.NewEncoder(w).Encode(map[string]string{"status": "ok"})
 }
 
@@ -480,16 +504,65 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+func (s *Server) handleSpeedTestSubmit(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Download float64  `json:"download"`
+		Upload   float64  `json:"upload"`
+		Latency  *float64 `json:"latency,omitempty"`
+		Jitter   *float64 `json:"jitter,omitempty"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "invalid request", 400)
+		return
+	}
+
+	now := time.Now()
+	tags := `{"source":"cloudflare-browser","phase":"final"}`
+
+	if req.Download > 0 {
+		s.db.InsertMetric(&storage.Metric{
+			PluginName: "collector-speedtest",
+			Name:       "download_speed",
+			Value:      req.Download,
+			Unit:       "Mbps",
+			Tags:       tags,
+			Timestamp:  now,
+		})
+	}
+	if req.Upload > 0 {
+		s.db.InsertMetric(&storage.Metric{
+			PluginName: "collector-speedtest",
+			Name:       "upload_speed",
+			Value:      req.Upload,
+			Unit:       "Mbps",
+			Tags:       tags,
+			Timestamp:  now,
+		})
+	}
+
+	json.NewEncoder(w).Encode(map[string]string{"status": "ok"})
+}
+
 func (s *Server) handleCollect(w http.ResponseWriter, r *http.Request) {
 	if s.pluginMgr == nil {
 		http.Error(w, "no plugin manager", 500)
 		return
 	}
 
+	skipNames := map[string]bool{}
+	if skip := r.URL.Query().Get("skip"); skip != "" {
+		for _, name := range strings.Split(skip, ",") {
+			skipNames[strings.TrimSpace(name)] = true
+		}
+	}
+
 	collectors := s.pluginMgr.Registry().ByType("collector")
 	results := make([]map[string]any, 0)
 
 	for _, inst := range collectors {
+		if skipNames[inst.Manifest.Name] {
+			continue
+		}
 		ctx := r.Context()
 		stream, err := inst.Client.Collect(ctx, &pb.CollectRequest{})
 		if err != nil {
@@ -664,4 +737,225 @@ func (s *Server) handleMetricHistory(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 	json.NewEncoder(w).Encode(points)
+}
+
+func (s *Server) handleRouterDetect(w http.ResponseWriter, r *http.Request) {
+	gateway := ""
+	if g := r.URL.Query().Get("ip"); g != "" {
+		gateway = g
+	} else {
+		var gatewayCmd *exec.Cmd
+		if runtime.GOOS == "darwin" {
+			gatewayCmd = exec.Command("route", "-n", "get", "default")
+		} else {
+			gatewayCmd = exec.Command("ip", "route")
+		}
+		if out, err := gatewayCmd.Output(); err == nil {
+			for _, line := range strings.Split(string(out), "\n") {
+				if runtime.GOOS == "darwin" && strings.Contains(line, "gateway:") {
+					parts := strings.Fields(line)
+					for i, p := range parts {
+						if p == "gateway:" && i+1 < len(parts) {
+							gateway = parts[i+1]
+						}
+					}
+				} else if strings.Contains(line, "default via") {
+					parts := strings.Fields(line)
+					if len(parts) >= 3 {
+						gateway = parts[2]
+					}
+				}
+			}
+		}
+	}
+	if gateway == "" {
+		http.Error(w, "could not detect gateway", 500)
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	defer cancel()
+
+	info, adapterPtr, err := router.AutoDetect(ctx, gateway)
+	if err != nil {
+		json.NewEncoder(w).Encode(map[string]any{"detected": false, "error": err.Error(), "gateway": gateway})
+		return
+	}
+
+	if adapterPtr != nil {
+		s.routerAdapter = *adapterPtr
+	}
+
+	json.NewEncoder(w).Encode(map[string]any{
+		"detected": true,
+		"gateway":  gateway,
+		"info":     info,
+	})
+}
+
+func (s *Server) handleRouterLogin(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		IP       string `json:"ip"`
+		Brand    string `json:"brand"`
+		Username string `json:"username"`
+		Password string `json:"password"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "invalid request", 400)
+		return
+	}
+
+	var adapter router.Adapter
+	for _, a := range router.AllAdapters() {
+		if a.Name() == req.Brand {
+			adapter = a
+			break
+		}
+	}
+	if adapter == nil {
+		http.Error(w, "unsupported router brand: "+req.Brand, 400)
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+	defer cancel()
+
+	if err := adapter.Login(ctx, router.Credentials{
+		IP: req.IP, Username: req.Username, Password: req.Password,
+	}); err != nil {
+		json.NewEncoder(w).Encode(map[string]any{"success": false, "error": err.Error()})
+		return
+	}
+
+	s.routerAdapter = adapter
+	s.cfg.Update(func(c *config.Config) {
+		c.Router.GatewayIP = req.IP
+		c.Router.Brand = req.Brand
+		c.Router.Username = req.Username
+	})
+	if req.Password != "" {
+		config.SetAPIKey("router", req.Password)
+	}
+	s.cfg.Save(s.cfgPath)
+
+	json.NewEncoder(w).Encode(map[string]any{"success": true})
+}
+
+func (s *Server) handleRouterStatus(w http.ResponseWriter, r *http.Request) {
+	if s.routerAdapter == nil {
+		json.NewEncoder(w).Encode(map[string]any{"configured": false})
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	defer cancel()
+
+	status, err := s.routerAdapter.GetStatus(ctx)
+	if err != nil {
+		http.Error(w, err.Error(), 500)
+		return
+	}
+	json.NewEncoder(w).Encode(status)
+}
+
+func (s *Server) handleRouterClients(w http.ResponseWriter, r *http.Request) {
+	if s.routerAdapter == nil {
+		json.NewEncoder(w).Encode([]any{})
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	defer cancel()
+
+	clients, err := s.routerAdapter.GetClients(ctx)
+	if err != nil {
+		http.Error(w, err.Error(), 500)
+		return
+	}
+
+	now := time.Now()
+	s.db.MarkAllDevicesOffline()
+	for _, c := range clients {
+		s.db.UpsertDevice(&storage.Device{
+			MAC: c.MAC, IP: c.IP, Hostname: c.Hostname,
+			Interface: c.Interface, Online: c.Online,
+			FirstSeen: now, LastSeen: now,
+		})
+	}
+
+	json.NewEncoder(w).Encode(clients)
+}
+
+func (s *Server) handleTopology(w http.ResponseWriter, r *http.Request) {
+	type TopoNode struct {
+		ID        string `json:"id"`
+		Type      string `json:"type"`
+		Label     string `json:"label"`
+		IP        string `json:"ip,omitempty"`
+		Online    bool   `json:"online"`
+		Interface string `json:"interface,omitempty"`
+	}
+	type TopoEdge struct {
+		From string `json:"from"`
+		To   string `json:"to"`
+		Type string `json:"type"`
+	}
+
+	nodes := []TopoNode{
+		{ID: "isp", Type: "isp", Label: "Internet", Online: true},
+	}
+	edges := []TopoEdge{}
+
+	gateway := s.cfg.Router.GatewayIP
+	if gateway == "" {
+		var gatewayCmd *exec.Cmd
+		if runtime.GOOS == "darwin" {
+			gatewayCmd = exec.Command("route", "-n", "get", "default")
+		} else {
+			gatewayCmd = exec.Command("ip", "route")
+		}
+		if out, err := gatewayCmd.Output(); err == nil {
+			for _, line := range strings.Split(string(out), "\n") {
+				if runtime.GOOS == "darwin" && strings.Contains(line, "gateway:") {
+					parts := strings.Fields(line)
+					for i, p := range parts {
+						if p == "gateway:" && i+1 < len(parts) {
+							gateway = parts[i+1]
+						}
+					}
+				} else if strings.Contains(line, "default via") {
+					parts := strings.Fields(line)
+					if len(parts) >= 3 {
+						gateway = parts[2]
+					}
+				}
+			}
+		}
+	}
+
+	routerLabel := "Router"
+	if s.cfg.Router.Brand != "" {
+		routerLabel = strings.ToUpper(s.cfg.Router.Brand[:1]) + s.cfg.Router.Brand[1:] + " Router"
+	}
+	nodes = append(nodes, TopoNode{
+		ID: "router", Type: "router", Label: routerLabel, IP: gateway, Online: true,
+	})
+	edges = append(edges, TopoEdge{From: "isp", To: "router", Type: "wan"})
+
+	devices, _ := s.db.GetDevices()
+	for _, d := range devices {
+		ifType := "ethernet"
+		if d.Interface == "wifi_2g" || d.Interface == "wifi_5g" || d.Interface == "wifi" {
+			ifType = "wifi"
+		}
+		label := d.Hostname
+		if label == "" {
+			label = d.IP
+		}
+		nodes = append(nodes, TopoNode{
+			ID: d.MAC, Type: "device", Label: label, IP: d.IP,
+			Online: d.Online, Interface: d.Interface,
+		})
+		edges = append(edges, TopoEdge{From: "router", To: d.MAC, Type: ifType})
+	}
+
+	json.NewEncoder(w).Encode(map[string]any{"nodes": nodes, "edges": edges})
 }

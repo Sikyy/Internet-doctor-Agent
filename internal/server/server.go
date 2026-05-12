@@ -9,19 +9,21 @@ import (
 	"github.com/Sikyy/Internet-doctor-Agent/internal/ai"
 	"github.com/Sikyy/Internet-doctor-Agent/internal/config"
 	"github.com/Sikyy/Internet-doctor-Agent/internal/plugin"
+	"github.com/Sikyy/Internet-doctor-Agent/internal/router"
 	"github.com/Sikyy/Internet-doctor-Agent/internal/storage"
 )
 
 type Server struct {
-	db           *storage.DB
-	cfg          *config.Config
-	cfgPath      string
-	orchestrator *ai.Orchestrator
-	pluginMgr    *plugin.Manager
-	wsHub        *WSHub
-	port         int
-	mux          *http.ServeMux
-	logger       *slog.Logger
+	db            *storage.DB
+	cfg           *config.Config
+	cfgPath       string
+	orchestrator  *ai.Orchestrator
+	pluginMgr     *plugin.Manager
+	routerAdapter router.Adapter
+	wsHub         *WSHub
+	port          int
+	mux           *http.ServeMux
+	logger        *slog.Logger
 }
 
 func NewServer(
@@ -65,4 +67,8 @@ func (s *Server) Start(ctx context.Context) error {
 	}()
 	s.logger.Info("server starting", "port", s.port)
 	return srv.ListenAndServe()
+}
+
+func (s *Server) SetRouterAdapter(a router.Adapter) {
+	s.routerAdapter = a
 }
