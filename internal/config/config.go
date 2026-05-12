@@ -12,6 +12,7 @@ type Config struct {
 	AI      AIConfig      `yaml:"ai"`
 	Plugins PluginConfig  `yaml:"plugins"`
 	Privacy PrivacyConfig `yaml:"privacy"`
+	Router  RouterConfig  `yaml:"router"`
 	mu      sync.RWMutex
 }
 
@@ -39,6 +40,12 @@ type PluginConfig struct {
 type PrivacyConfig struct {
 	AppIdentification bool `yaml:"app_identification"`
 	ConsentGiven      bool `yaml:"consent_given"`
+}
+
+type RouterConfig struct {
+	GatewayIP string `yaml:"gateway_ip"`
+	Brand     string `yaml:"brand"`
+	Username  string `yaml:"username"`
 }
 
 func defaults() *Config {

@@ -62,6 +62,16 @@ func migrate(db *sqlx.DB) error {
 		key TEXT PRIMARY KEY,
 		value TEXT NOT NULL,
 		updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+	);
+
+	CREATE TABLE IF NOT EXISTS devices (
+		mac TEXT PRIMARY KEY,
+		ip TEXT NOT NULL DEFAULT '',
+		hostname TEXT NOT NULL DEFAULT '',
+		interface TEXT NOT NULL DEFAULT '',
+		online BOOLEAN NOT NULL DEFAULT true,
+		first_seen DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+		last_seen DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 	);`
 	_, err := db.Exec(schema)
 	return err
