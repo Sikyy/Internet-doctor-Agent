@@ -1,10 +1,13 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"crypto/rand"
 	"fmt"
 	"io"
 	"log"
+	"mime/multipart"
 	"net"
 	"net/http"
 	"os"
@@ -36,19 +39,53 @@ func (s *speedTestServer) HealthCheck(ctx context.Context, _ *pb.Empty) (*pb.Hea
 }
 
 func (s *speedTestServer) Collect(req *pb.CollectRequest, stream pb.PluginService_CollectServer) error {
-	start := time.Now()
-	resp, err := http.Get("https://speed.cloudflare.com/__down?bytes=25000000")
+	// Download test
+	dlStart := time.Now()
+	dlResp, err := http.Get("https://speed.cloudflare.com/__down?bytes=25000000")
 	if err != nil {
-		return fmt.Errorf("cloudflare speed test failed: %w", err)
+		return fmt.Errorf("cloudflare download test failed: %w", err)
 	}
-	defer resp.Body.Close()
-	n, _ := io.Copy(io.Discard, resp.Body)
-	elapsed := time.Since(start).Seconds()
-	mbps := float64(n) * 8 / elapsed / 1_000_000
+	defer dlResp.Body.Close()
+	n, _ := io.Copy(io.Discard, dlResp.Body)
+	dlElapsed := time.Since(dlStart).Seconds()
+	dlMbps := float64(n) * 8 / dlElapsed / 1_000_000
 
 	stream.Send(&pb.MetricData{
 		Name:          "download_speed",
-		Value:         mbps,
+		Value:         dlMbps,
+		Unit:          "Mbps",
+		Tags:          map[string]string{"source": "cloudflare"},
+		TimestampUnix: time.Now().Unix(),
+	})
+
+	// Upload test — Cloudflare expects multipart form data
+	payload := make([]byte, 10_000_000)
+	rand.Read(payload)
+
+	var body bytes.Buffer
+	writer := multipart.NewWriter(&body)
+	part, err := writer.CreateFormFile("file", "upload.bin")
+	if err != nil {
+		log.Printf("upload: create form file: %v", err)
+		return nil
+	}
+	part.Write(payload)
+	writer.Close()
+
+	ulStart := time.Now()
+	ulResp, err := http.Post("https://speed.cloudflare.com/__up", writer.FormDataContentType(), &body)
+	if err != nil {
+		log.Printf("upload test failed: %v", err)
+		return nil
+	}
+	io.Copy(io.Discard, ulResp.Body)
+	ulResp.Body.Close()
+	ulElapsed := time.Since(ulStart).Seconds()
+	ulMbps := float64(len(payload)) * 8 / ulElapsed / 1_000_000
+
+	stream.Send(&pb.MetricData{
+		Name:          "upload_speed",
+		Value:         ulMbps,
 		Unit:          "Mbps",
 		Tags:          map[string]string{"source": "cloudflare"},
 		TimestampUnix: time.Now().Unix(),

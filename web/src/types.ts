@@ -59,3 +59,20 @@ export interface CollectResult {
   status: string
   results: { plugin: string; metrics?: { name: string; value: number; unit: string }[]; error?: string }[]
 }
+
+export interface NetworkInfo {
+  local_ip?: string
+  public_ip?: string
+  gateway?: string
+  interface?: string
+  connection_type?: string
+  isp?: string
+  location?: string
+}
+
+export interface MetricPoint {
+  value: number
+  unit: string
+  timestamp: string
+  tags: string
+}

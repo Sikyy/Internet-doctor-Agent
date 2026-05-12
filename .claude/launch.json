@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "doctord",
+      "runtimeExecutable": "./bin/doctord",
+      "runtimeArgs": [],
+      "port": 8120
+    }
+  ]
+}

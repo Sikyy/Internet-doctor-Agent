@@ -1,4 +1,4 @@
-import type { Event, DiagnosisOutput, PluginInfo, AIConfig, ModelInfo, DashboardData, CollectResult } from './types'
+import type { Event, DiagnosisOutput, PluginInfo, AIConfig, ModelInfo, DashboardData, CollectResult, NetworkInfo, MetricPoint } from './types'
 
 const BASE = '/api'
 
@@ -64,6 +64,16 @@ export async function fetchDashboard(): Promise<DashboardData> {
 
 export async function runCollect(): Promise<CollectResult> {
   const res = await fetch(`${BASE}/collect`, { method: 'POST' })
+  return res.json()
+}
+
+export async function fetchNetworkInfo(): Promise<NetworkInfo> {
+  const res = await fetch(`${BASE}/network-info`)
+  return res.json()
+}
+
+export async function fetchMetricHistory(name: string, hours = 24): Promise<MetricPoint[]> {
+  const res = await fetch(`${BASE}/metrics/history?name=${name}&hours=${hours}`)
   return res.json()
 }
 

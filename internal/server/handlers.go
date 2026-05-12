@@ -4,7 +4,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"os/exec"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -531,4 +534,118 @@ func (s *Server) handleCollect(w http.ResponseWriter, r *http.Request) {
 		"status":  "ok",
 		"results": results,
 	})
+}
+
+func (s *Server) handleNetworkInfo(w http.ResponseWriter, r *http.Request) {
+	info := map[string]any{}
+
+	// Local IP + interface
+	if ifaces, err := net.Interfaces(); err == nil {
+		for _, iface := range ifaces {
+			if iface.Flags&net.FlagUp == 0 || iface.Flags&net.FlagLoopback != 0 {
+				continue
+			}
+			addrs, err := iface.Addrs()
+			if err != nil || len(addrs) == 0 {
+				continue
+			}
+			for _, addr := range addrs {
+				if ipNet, ok := addr.(*net.IPNet); ok && ipNet.IP.To4() != nil {
+					info["local_ip"] = ipNet.IP.String()
+					info["interface"] = iface.Name
+					if iface.Flags&net.FlagBroadcast != 0 {
+						if strings.HasPrefix(iface.Name, "en") || strings.HasPrefix(iface.Name, "wl") {
+							info["connection_type"] = "WiFi"
+						} else {
+							info["connection_type"] = "Ethernet"
+						}
+					}
+					break
+				}
+			}
+			if info["local_ip"] != nil {
+				break
+			}
+		}
+	}
+
+	// Gateway
+	var gatewayCmd *exec.Cmd
+	if runtime.GOOS == "darwin" {
+		gatewayCmd = exec.Command("route", "-n", "get", "default")
+	} else {
+		gatewayCmd = exec.Command("ip", "route")
+	}
+	if out, err := gatewayCmd.Output(); err == nil {
+		for _, line := range strings.Split(string(out), "\n") {
+			if runtime.GOOS == "darwin" && strings.Contains(line, "gateway:") {
+				parts := strings.Fields(line)
+				for i, p := range parts {
+					if p == "gateway:" && i+1 < len(parts) {
+						info["gateway"] = parts[i+1]
+					}
+				}
+			} else if strings.Contains(line, "default via") {
+				parts := strings.Fields(line)
+				if len(parts) >= 3 {
+					info["gateway"] = parts[2]
+				}
+			}
+		}
+	}
+
+	// Public IP + ISP via ipinfo.io
+	client := &http.Client{Timeout: 5 * time.Second}
+	if resp, err := client.Get("https://ipinfo.io/json"); err == nil {
+		defer resp.Body.Close()
+		var ipInfo struct {
+			IP    string `json:"ip"`
+			Org   string `json:"org"`
+			City  string `json:"city"`
+			Country string `json:"country"`
+		}
+		if json.NewDecoder(resp.Body).Decode(&ipInfo) == nil {
+			info["public_ip"] = ipInfo.IP
+			info["isp"] = ipInfo.Org
+			info["location"] = ipInfo.City + ", " + ipInfo.Country
+		}
+	}
+
+	json.NewEncoder(w).Encode(info)
+}
+
+func (s *Server) handleMetricHistory(w http.ResponseWriter, r *http.Request) {
+	name := r.URL.Query().Get("name")
+	hoursStr := r.URL.Query().Get("hours")
+	hours := 24
+	if h, err := strconv.Atoi(hoursStr); err == nil && h > 0 {
+		hours = h
+	}
+	if hours > 168 {
+		hours = 168
+	}
+
+	since := time.Now().Add(-time.Duration(hours) * time.Hour)
+	var metrics []storage.Metric
+	err := s.db.Select(&metrics,
+		`SELECT * FROM metrics WHERE name = ? AND timestamp >= ? ORDER BY timestamp ASC`,
+		name, since,
+	)
+	if err != nil {
+		metrics = []storage.Metric{}
+	}
+	if metrics == nil {
+		metrics = []storage.Metric{}
+	}
+
+	points := make([]map[string]any, 0, len(metrics))
+	for _, m := range metrics {
+		points = append(points, map[string]any{
+			"value":     m.Value,
+			"unit":      m.Unit,
+			"timestamp": m.Timestamp,
+			"tags":      m.Tags,
+		})
+	}
+	json.NewEncoder(w).Encode(points)
 }
