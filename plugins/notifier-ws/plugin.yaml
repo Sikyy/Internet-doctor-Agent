@@ -1,0 +1,10 @@
+name: notifier-ws
+version: 0.1.0
+type: notifier
+description: WebSocket notifier for real-time event notifications
+platforms: [linux, darwin, windows]
+dependencies: []
+risk_level: low
+events:
+  publishes: []
+  subscribes: [diagnosis.result, action.completed, speed.anomaly]

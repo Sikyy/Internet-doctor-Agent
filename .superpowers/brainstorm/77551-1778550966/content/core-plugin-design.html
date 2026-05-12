@@ -1,0 +1,166 @@
+<h2>Core 内核 & 插件系统设计</h2>
+<p class="subtitle">内核负责调度和通信，插件负责具体能力</p>
+
+<!-- Core Kernel -->
+<div class="mockup">
+  <div class="mockup-header">Core 内核组件</div>
+  <div class="mockup-body" style="padding: 1.5rem;">
+    <div style="display: flex; gap: 1rem; flex-wrap: wrap;">
+
+      <div style="flex: 1; min-width: 200px; background: rgba(59,130,246,0.1); border: 1px solid rgba(59,130,246,0.2); border-radius: 10px; padding: 1rem;">
+        <div style="color: #60a5fa; font-weight: bold; margin-bottom: 0.5rem;">🔌 Plugin Manager</div>
+        <ul style="color: rgba(255,255,255,0.6); font-size: 12px; line-height: 1.8; padding-left: 1.2rem; margin: 0;">
+          <li>插件发现 & 注册</li>
+          <li>生命周期管理 (加载/启动/停止/重启)</li>
+          <li>健康检查 & 自动恢复</li>
+          <li>依赖关系解析</li>
+          <li>热插拔支持</li>
+        </ul>
+      </div>
+
+      <div style="flex: 1; min-width: 200px; background: rgba(139,92,246,0.1); border: 1px solid rgba(139,92,246,0.2); border-radius: 10px; padding: 1rem;">
+        <div style="color: #a78bfa; font-weight: bold; margin-bottom: 0.5rem;">📨 Event Bus</div>
+        <ul style="color: rgba(255,255,255,0.6); font-size: 12px; line-height: 1.8; padding-left: 1.2rem; margin: 0;">
+          <li>发布/订阅模式</li>
+          <li>插件间解耦通信</li>
+          <li>事件类型注册 & 路由</li>
+          <li>支持同步/异步事件</li>
+          <li>事件持久化（可回放）</li>
+        </ul>
+      </div>
+
+      <div style="flex: 1; min-width: 200px; background: rgba(16,185,129,0.1); border: 1px solid rgba(16,185,129,0.2); border-radius: 10px; padding: 1rem;">
+        <div style="color: #34d399; font-weight: bold; margin-bottom: 0.5rem;">⏰ Scheduler</div>
+        <ul style="color: rgba(255,255,255,0.6); font-size: 12px; line-height: 1.8; padding-left: 1.2rem; margin: 0;">
+          <li>定时任务调度 (cron 风格)</li>
+          <li>周期性健康巡检</li>
+          <li>插件定时采集触发</li>
+          <li>智能调频（异常时加密采集）</li>
+        </ul>
+      </div>
+
+      <div style="flex: 1; min-width: 200px; background: rgba(251,191,36,0.1); border: 1px solid rgba(251,191,36,0.2); border-radius: 10px; padding: 1rem;">
+        <div style="color: #fbbf24; font-weight: bold; margin-bottom: 0.5rem;">⚙️ Config Manager</div>
+        <ul style="color: rgba(255,255,255,0.6); font-size: 12px; line-height: 1.8; padding-left: 1.2rem; margin: 0;">
+          <li>全局 + 插件级配置</li>
+          <li>配置热更新</li>
+          <li>API Key 安全存储 (keyring)</li>
+          <li>导入/导出（迁移用）</li>
+        </ul>
+      </div>
+
+    </div>
+  </div>
+</div>
+
+<!-- Plugin System -->
+<div class="mockup" style="margin-top: 1.5rem;">
+  <div class="mockup-header">插件系统设计</div>
+  <div class="mockup-body" style="padding: 1.5rem;">
+
+    <!-- Plugin Types -->
+    <div style="margin-bottom: 1.5rem;">
+      <div style="color: rgba(255,255,255,0.9); font-weight: bold; margin-bottom: 0.8rem; font-size: 14px;">四种插件类型</div>
+      <div style="display: flex; gap: 0.8rem; flex-wrap: wrap;">
+
+        <div style="flex: 1; min-width: 180px; background: rgba(239,68,68,0.08); border: 1px solid rgba(239,68,68,0.2); border-radius: 8px; padding: 1rem;">
+          <div style="color: #f87171; font-weight: bold; font-size: 13px;">Collector 采集器</div>
+          <p style="color: rgba(255,255,255,0.5); font-size: 11px; margin: 0.5rem 0 0 0; line-height: 1.6;">
+            从设备/网络采集原始数据<br>
+            例：测速插件、WiFi 扫描插件、流量统计插件
+          </p>
+        </div>
+
+        <div style="flex: 1; min-width: 180px; background: rgba(59,130,246,0.08); border: 1px solid rgba(59,130,246,0.2); border-radius: 8px; padding: 1rem;">
+          <div style="color: #60a5fa; font-weight: bold; font-size: 13px;">Analyzer 分析器</div>
+          <p style="color: rgba(255,255,255,0.5); font-size: 11px; margin: 0.5rem 0 0 0; line-height: 1.6;">
+            处理采集数据，发现异常模式<br>
+            例：带宽异常检测、DNS 污染识别、信道干扰分析
+          </p>
+        </div>
+
+        <div style="flex: 1; min-width: 180px; background: rgba(16,185,129,0.08); border: 1px solid rgba(16,185,129,0.2); border-radius: 8px; padding: 1rem;">
+          <div style="color: #34d399; font-weight: bold; font-size: 13px;">Executor 执行器</div>
+          <p style="color: rgba(255,255,255,0.5); font-size: 11px; margin: 0.5rem 0 0 0; line-height: 1.6;">
+            执行优化/修复操作<br>
+            例：DNS 切换、WiFi 信道调整、QoS 规则下发
+          </p>
+        </div>
+
+        <div style="flex: 1; min-width: 180px; background: rgba(251,191,36,0.08); border: 1px solid rgba(251,191,36,0.2); border-radius: 8px; padding: 1rem;">
+          <div style="color: #fbbf24; font-weight: bold; font-size: 13px;">Notifier 通知器</div>
+          <p style="color: rgba(255,255,255,0.5); font-size: 11px; margin: 0.5rem 0 0 0; line-height: 1.6;">
+            推送诊断结果和操作建议<br>
+            例：WebSocket 推送、系统通知、邮件、Webhook
+          </p>
+        </div>
+
+      </div>
+    </div>
+
+    <!-- Plugin Interface -->
+    <div style="margin-bottom: 1.5rem;">
+      <div style="color: rgba(255,255,255,0.9); font-weight: bold; margin-bottom: 0.8rem; font-size: 14px;">统一插件接口 (gRPC Proto)</div>
+      <div style="background: rgba(0,0,0,0.3); border-radius: 8px; padding: 1rem; font-family: monospace; font-size: 12px; line-height: 1.8; color: rgba(255,255,255,0.7); overflow-x: auto;">
+<span style="color: #a78bfa;">service</span> Plugin {<br>
+&nbsp;&nbsp;<span style="color: #60a5fa;">rpc</span> Init(PluginConfig) <span style="color: #34d399;">returns</span> (Status);<br>
+&nbsp;&nbsp;<span style="color: #60a5fa;">rpc</span> Start() <span style="color: #34d399;">returns</span> (Status);<br>
+&nbsp;&nbsp;<span style="color: #60a5fa;">rpc</span> Stop() <span style="color: #34d399;">returns</span> (Status);<br>
+&nbsp;&nbsp;<span style="color: #60a5fa;">rpc</span> HealthCheck() <span style="color: #34d399;">returns</span> (HealthStatus);<br>
+&nbsp;&nbsp;<span style="color: #60a5fa;">rpc</span> Execute(Action) <span style="color: #34d399;">returns</span> (Result);&nbsp;&nbsp;<span style="color: rgba(255,255,255,0.3);">// Executor 专用</span><br>
+&nbsp;&nbsp;<span style="color: #60a5fa;">rpc</span> Collect() <span style="color: #34d399;">returns</span> (<span style="color: #f87171;">stream</span> Metric);&nbsp;&nbsp;<span style="color: rgba(255,255,255,0.3);">// Collector 专用，流式上报</span><br>
+}
+      </div>
+    </div>
+
+    <!-- Plugin Manifest -->
+    <div>
+      <div style="color: rgba(255,255,255,0.9); font-weight: bold; margin-bottom: 0.8rem; font-size: 14px;">插件清单 (plugin.yaml)</div>
+      <div style="background: rgba(0,0,0,0.3); border-radius: 8px; padding: 1rem; font-family: monospace; font-size: 12px; line-height: 1.8; color: rgba(255,255,255,0.7); overflow-x: auto;">
+<span style="color: #fbbf24;">name:</span> speed-test<br>
+<span style="color: #fbbf24;">version:</span> 1.0.0<br>
+<span style="color: #fbbf24;">type:</span> collector<br>
+<span style="color: #fbbf24;">description:</span> 宽带测速诊断<br>
+<span style="color: #fbbf24;">platforms:</span> [linux, darwin, windows]<br>
+<span style="color: #fbbf24;">schedule:</span> "*/30 * * * *"&nbsp;&nbsp;<span style="color: rgba(255,255,255,0.3);"># 每 30 分钟采集一次</span><br>
+<span style="color: #fbbf24;">dependencies:</span> []<br>
+<span style="color: #fbbf24;">risk_level:</span> low&nbsp;&nbsp;<span style="color: rgba(255,255,255,0.3);"># low=自动执行, high=需用户确认</span><br>
+<span style="color: #fbbf24;">events:</span><br>
+&nbsp;&nbsp;<span style="color: #fbbf24;">publishes:</span> [speed.result, speed.anomaly]<br>
+&nbsp;&nbsp;<span style="color: #fbbf24;">subscribes:</span> [schedule.trigger]
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<!-- Data Flow -->
+<div class="section" style="margin-top: 1.5rem; padding: 1.2rem 1.5rem; background: rgba(255,255,255,0.03); border-radius: 12px; border: 1px solid rgba(255,255,255,0.06);">
+  <div style="color: rgba(255,255,255,0.9); font-weight: bold; margin-bottom: 0.8rem;">🔄 典型诊断流程（以下载速度不达标为例）</div>
+  <div style="font-family: monospace; font-size: 12px; line-height: 2.2; color: rgba(255,255,255,0.6);">
+    <div style="display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;">
+      <span style="background: rgba(239,68,68,0.15); color: #f87171; padding: 0.2rem 0.6rem; border-radius: 4px;">Collector</span>
+      <span>测速插件检测到下载速度 500Mbps（签约 1000Mbps）</span>
+    </div>
+    <div style="color: rgba(255,255,255,0.2); padding-left: 0.5rem;">↓ 发布事件: speed.anomaly</div>
+    <div style="display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;">
+      <span style="background: rgba(59,130,246,0.15); color: #60a5fa; padding: 0.2rem 0.6rem; border-radius: 4px;">Analyzer</span>
+      <span>关联路由器 Agent 数据（CPU 正常、NAT 表正常）+ WiFi 信道（干扰严重）</span>
+    </div>
+    <div style="color: rgba(255,255,255,0.2); padding-left: 0.5rem;">↓ 发布事件: diagnosis.result</div>
+    <div style="display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;">
+      <span style="background: rgba(139,92,246,0.15); color: #a78bfa; padding: 0.2rem 0.6rem; border-radius: 4px;">AI 编排器</span>
+      <span>组装上下文 → 调用 Claude API → 生成诊断报告 + 优化方案</span>
+    </div>
+    <div style="color: rgba(255,255,255,0.2); padding-left: 0.5rem;">↓ 判断 risk_level: low → 自动执行</div>
+    <div style="display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;">
+      <span style="background: rgba(16,185,129,0.15); color: #34d399; padding: 0.2rem 0.6rem; border-radius: 4px;">Executor</span>
+      <span>WiFi 信道切换: 6 → 149（5GHz 干扰最小信道）</span>
+    </div>
+    <div style="color: rgba(255,255,255,0.2); padding-left: 0.5rem;">↓ 发布事件: action.completed</div>
+    <div style="display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;">
+      <span style="background: rgba(251,191,36,0.15); color: #fbbf24; padding: 0.2rem 0.6rem; border-radius: 4px;">Notifier</span>
+      <span>推送通知："已为你切换 WiFi 信道，下载速度恢复至 920Mbps ✓"</span>
+    </div>
+  </div>
+</div>

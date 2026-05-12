@@ -1,0 +1,10 @@
+name: analyzer-bandwidth
+version: 0.1.0
+type: analyzer
+description: Analyze bandwidth metrics and flag if measured speed is below 70% of contracted bandwidth
+platforms: [linux, darwin, windows]
+dependencies: []
+risk_level: low
+events:
+  publishes: []
+  subscribes: [speed.result, link.result]

@@ -1,0 +1,170 @@
+<h2>MVP 范围 & 分期规划</h2>
+<p class="subtitle">单平台完整体验 → 逐步扩展平台和能力</p>
+
+<!-- MVP Phase -->
+<div class="mockup">
+  <div class="mockup-header" style="background: rgba(16,185,129,0.15); color: #34d399;">Phase 1 — MVP（目标：跑通完整闭环）</div>
+  <div class="mockup-body" style="padding: 1.5rem;">
+
+    <div style="display: flex; gap: 1rem; flex-wrap: wrap; margin-bottom: 1.5rem;">
+      <div style="flex: 1; min-width: 250px;">
+        <div style="color: rgba(255,255,255,0.9); font-weight: bold; margin-bottom: 0.8rem;">Core 内核</div>
+        <div style="font-size: 12px; line-height: 2; color: rgba(255,255,255,0.6);">
+          <div>✅ 插件管理器（加载/启停/健康检查）</div>
+          <div>✅ Event Bus（发布/订阅）</div>
+          <div>✅ Scheduler（定时任务）</div>
+          <div>✅ Config Manager + API Key 存储</div>
+          <div>✅ SQLite 数据存储</div>
+          <div>✅ Web 服务（REST API + WebSocket）</div>
+        </div>
+      </div>
+      <div style="flex: 1; min-width: 250px;">
+        <div style="color: rgba(255,255,255,0.9); font-weight: bold; margin-bottom: 0.8rem;">AI 编排器</div>
+        <div style="font-size: 12px; line-height: 2; color: rgba(255,255,255,0.6);">
+          <div>✅ LLM Adapter（先支持 Claude + OpenAI）</div>
+          <div>✅ Context Builder（聚合数据构建 Prompt）</div>
+          <div>✅ Tool System（插件能力注册为工具）</div>
+          <div>✅ ReAct 诊断循环</div>
+          <div>✅ risk_level 拦截机制</div>
+        </div>
+      </div>
+    </div>
+
+    <div style="display: flex; gap: 1rem; flex-wrap: wrap; margin-bottom: 1.5rem;">
+      <div style="flex: 1; min-width: 250px;">
+        <div style="color: rgba(255,255,255,0.9); font-weight: bold; margin-bottom: 0.8rem;">内置插件（MVP 最小集）</div>
+        <div style="font-size: 12px; line-height: 2; color: rgba(255,255,255,0.6);">
+          <div><span style="color: #f87171;">C</span> 内网测速（iperf3 内置）</div>
+          <div><span style="color: #f87171;">C</span> 外网测速（Cloudflare + Speedtest CLI）</div>
+          <div><span style="color: #f87171;">C</span> DNS 检测（解析时间/污染检查）</div>
+          <div><span style="color: #f87171;">C</span> Ping/Traceroute 链路诊断</div>
+          <div><span style="color: #60a5fa;">A</span> 带宽异常检测（对比签约带宽）</div>
+          <div><span style="color: #60a5fa;">A</span> DNS 异常分析</div>
+          <div><span style="color: #34d399;">E</span> DNS 切换（切到更优 DNS）</div>
+          <div><span style="color: #fbbf24;">N</span> WebSocket 推送</div>
+          <div style="color: rgba(255,255,255,0.3); font-size: 11px; margin-top: 0.3rem;">C=Collector A=Analyzer E=Executor N=Notifier</div>
+        </div>
+      </div>
+      <div style="flex: 1; min-width: 250px;">
+        <div style="color: rgba(255,255,255,0.9); font-weight: bold; margin-bottom: 0.8rem;">Dashboard（React）</div>
+        <div style="font-size: 12px; line-height: 2; color: rgba(255,255,255,0.6);">
+          <div>✅ 简洁模式首页（状态 + 动态卡片）</div>
+          <div>✅ AI 对话界面（带操作按钮）</div>
+          <div>✅ 设置页（API Key / 通知偏好 / 插件管理）</div>
+          <div>✅ 安装向导（首次设置引导）</div>
+          <div>⬜ 高级模式概览页（Phase 2）</div>
+          <div>⬜ 网络拓扑图（Phase 2）</div>
+        </div>
+      </div>
+    </div>
+
+    <div style="background: rgba(16,185,129,0.08); border: 1px solid rgba(16,185,129,0.15); border-radius: 8px; padding: 0.8rem 1rem; font-size: 12px; color: rgba(255,255,255,0.6); line-height: 1.8;">
+      <strong style="color: #34d399;">MVP 部署形态：</strong>PC 桌面应用（Go 后端 + 内嵌 React 前端），macOS + Windows + Linux<br>
+      <strong style="color: #34d399;">MVP 不包含：</strong>路由器 Agent、NAS Agent、手机 Agent、外部通知（Telegram 等）、网络拓扑图
+    </div>
+  </div>
+</div>
+
+<!-- Phase 2 -->
+<div class="mockup" style="margin-top: 1.5rem;">
+  <div class="mockup-header" style="background: rgba(59,130,246,0.15); color: #60a5fa;">Phase 2 — 多设备 & 高级功能</div>
+  <div class="mockup-body" style="padding: 1.5rem;">
+    <div style="display: flex; gap: 1rem; flex-wrap: wrap;">
+
+      <div style="flex: 1; min-width: 200px;">
+        <div style="color: rgba(255,255,255,0.9); font-weight: bold; margin-bottom: 0.8rem; font-size: 13px;">Agent 体系</div>
+        <div style="font-size: 12px; line-height: 2; color: rgba(255,255,255,0.6);">
+          <div>📡 路由器 Agent（OpenWrt 优先）</div>
+          <div>🗄️ NAS Agent（Docker 镜像）</div>
+          <div>🔗 Agent ↔ Core gRPC 通信</div>
+          <div>🔍 mDNS 自动发现 & 配对</div>
+          <div>📦 Core 支持 Docker 部署</div>
+        </div>
+      </div>
+
+      <div style="flex: 1; min-width: 200px;">
+        <div style="color: rgba(255,255,255,0.9); font-weight: bold; margin-bottom: 0.8rem; font-size: 13px;">新增插件</div>
+        <div style="font-size: 12px; line-height: 2; color: rgba(255,255,255,0.6);">
+          <div><span style="color: #f87171;">C</span> WiFi 信号扫描 & 信道分析</div>
+          <div><span style="color: #f87171;">C</span> 应用流量识别（DPI-lite）</div>
+          <div><span style="color: #f87171;">C</span> 路由器状态采集</div>
+          <div><span style="color: #34d399;">E</span> WiFi 信道自动优化</div>
+          <div><span style="color: #34d399;">E</span> QoS 规则管理</div>
+          <div><span style="color: #fbbf24;">N</span> Telegram / 邮件通知</div>
+          <div><span style="color: #fbbf24;">N</span> 心跳探针（断网检测）</div>
+        </div>
+      </div>
+
+      <div style="flex: 1; min-width: 200px;">
+        <div style="color: rgba(255,255,255,0.9); font-weight: bold; margin-bottom: 0.8rem; font-size: 13px;">Dashboard 升级</div>
+        <div style="font-size: 12px; line-height: 2; color: rgba(255,255,255,0.6);">
+          <div>🗺️ 网络拓扑图（实时状态）</div>
+          <div>📊 高级模式完整页面</div>
+          <div>📈 历史趋势图表</div>
+          <div>📱 移动端响应式适配</div>
+          <div>🌙 免打扰时段设置</div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+</div>
+
+<!-- Phase 3 -->
+<div class="mockup" style="margin-top: 1.5rem;">
+  <div class="mockup-header" style="background: rgba(139,92,246,0.15); color: #a78bfa;">Phase 3 — 生态 & 社区</div>
+  <div class="mockup-body" style="padding: 1.5rem;">
+    <div style="display: flex; gap: 1rem; flex-wrap: wrap;">
+
+      <div style="flex: 1; min-width: 200px;">
+        <div style="color: rgba(255,255,255,0.9); font-weight: bold; margin-bottom: 0.8rem; font-size: 13px;">插件生态</div>
+        <div style="font-size: 12px; line-height: 2; color: rgba(255,255,255,0.6);">
+          <div>🏪 插件市场（社区分享）</div>
+          <div>📖 插件开发 SDK & 文档</div>
+          <div>🔌 品牌路由器插件（小米/华硕/TP-Link）</div>
+          <div>🏠 Home Assistant 集成</div>
+        </div>
+      </div>
+
+      <div style="flex: 1; min-width: 200px;">
+        <div style="color: rgba(255,255,255,0.9); font-weight: bold; margin-bottom: 0.8rem; font-size: 13px;">高级能力</div>
+        <div style="font-size: 12px; line-height: 2; color: rgba(255,255,255,0.6);">
+          <div>📱 手机 Agent（iOS / Android）</div>
+          <div>📞 运营商报修辅助（话术 + 一键拨号）</div>
+          <div>🤖 本地模型支持（Ollama 集成）</div>
+          <div>🔒 安全扫描（端口/漏洞检测）</div>
+        </div>
+      </div>
+
+      <div style="flex: 1; min-width: 200px;">
+        <div style="color: rgba(255,255,255,0.9); font-weight: bold; margin-bottom: 0.8rem; font-size: 13px;">社区建设</div>
+        <div style="font-size: 12px; line-height: 2; color: rgba(255,255,255,0.6);">
+          <div>📊 匿名网络质量大盘（opt-in）</div>
+          <div>💬 社区论坛 / Discord</div>
+          <div>📝 多语言支持（i18n）</div>
+          <div>🏆 贡献者激励计划</div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+</div>
+
+<!-- Timeline -->
+<div class="section" style="margin-top: 1.5rem; padding: 1.2rem 1.5rem; background: rgba(255,255,255,0.03); border-radius: 12px; border: 1px solid rgba(255,255,255,0.06);">
+  <div style="color: rgba(255,255,255,0.9); font-weight: bold; margin-bottom: 1rem;">预估时间线（个人开发者 + AI 辅助）</div>
+  <div style="display: flex; gap: 0; align-items: stretch; font-size: 12px;">
+    <div style="flex: 2; background: rgba(16,185,129,0.1); border: 1px solid rgba(16,185,129,0.2); border-radius: 8px 0 0 8px; padding: 0.8rem; text-align: center;">
+      <div style="color: #34d399; font-weight: bold;">Phase 1 MVP</div>
+      <div style="color: rgba(255,255,255,0.4);">6-8 周</div>
+    </div>
+    <div style="flex: 3; background: rgba(59,130,246,0.1); border: 1px solid rgba(59,130,246,0.2); padding: 0.8rem; text-align: center;">
+      <div style="color: #60a5fa; font-weight: bold;">Phase 2 多设备</div>
+      <div style="color: rgba(255,255,255,0.4);">8-12 周</div>
+    </div>
+    <div style="flex: 3; background: rgba(139,92,246,0.1); border: 1px solid rgba(139,92,246,0.2); border-radius: 0 8px 8px 0; padding: 0.8rem; text-align: center;">
+      <div style="color: #a78bfa; font-weight: bold;">Phase 3 生态</div>
+      <div style="color: rgba(255,255,255,0.4);">持续迭代</div>
+    </div>
+  </div>
+</div>

@@ -1,0 +1,161 @@
+<h2>AI 编排器 & Agent 通信设计</h2>
+<p class="subtitle">AI 如何思考，Agent 如何协作</p>
+
+<!-- AI Orchestrator -->
+<div class="mockup">
+  <div class="mockup-header">AI 编排器架构</div>
+  <div class="mockup-body" style="padding: 1.5rem;">
+    <div style="display: flex; gap: 1rem; flex-wrap: wrap;">
+
+      <div style="flex: 1; min-width: 200px; background: rgba(139,92,246,0.1); border: 1px solid rgba(139,92,246,0.2); border-radius: 10px; padding: 1rem;">
+        <div style="color: #a78bfa; font-weight: bold; margin-bottom: 0.5rem;">🔌 LLM Adapter</div>
+        <ul style="color: rgba(255,255,255,0.6); font-size: 12px; line-height: 1.8; padding-left: 1.2rem; margin: 0;">
+          <li>统一接口，底层适配多模型</li>
+          <li>Claude / GPT / DeepSeek / 本地模型</li>
+          <li>API Key 轮换 & 降级策略</li>
+          <li>Token 用量追踪 & 预算控制</li>
+          <li>请求缓存（相似问题复用）</li>
+        </ul>
+      </div>
+
+      <div style="flex: 1; min-width: 200px; background: rgba(59,130,246,0.1); border: 1px solid rgba(59,130,246,0.2); border-radius: 10px; padding: 1rem;">
+        <div style="color: #60a5fa; font-weight: bold; margin-bottom: 0.5rem;">🧠 Context Builder</div>
+        <ul style="color: rgba(255,255,255,0.6); font-size: 12px; line-height: 1.8; padding-left: 1.2rem; margin: 0;">
+          <li>聚合多 Agent 上报的数据</li>
+          <li>构建结构化诊断上下文</li>
+          <li>网络拓扑 + 设备信息 + 历史基线</li>
+          <li>裁剪无关数据，控制 Token 消耗</li>
+          <li>System Prompt 模板管理</li>
+        </ul>
+      </div>
+
+      <div style="flex: 1; min-width: 200px; background: rgba(16,185,129,0.1); border: 1px solid rgba(16,185,129,0.2); border-radius: 10px; padding: 1rem;">
+        <div style="color: #34d399; font-weight: bold; margin-bottom: 0.5rem;">🛠️ Tool System</div>
+        <ul style="color: rgba(255,255,255,0.6); font-size: 12px; line-height: 1.8; padding-left: 1.2rem; margin: 0;">
+          <li>AI 可调用的工具 = 插件暴露的能力</li>
+          <li>每个 Executor 插件注册为一个 Tool</li>
+          <li>AI 决定调用哪个工具、参数是什么</li>
+          <li>risk_level 拦截 → 高风险需用户确认</li>
+          <li>执行结果反馈给 AI 做后续判断</li>
+        </ul>
+      </div>
+
+    </div>
+
+    <!-- AI Diagnosis Flow -->
+    <div style="margin-top: 1.5rem; background: rgba(0,0,0,0.2); border-radius: 10px; padding: 1.2rem;">
+      <div style="color: rgba(255,255,255,0.9); font-weight: bold; margin-bottom: 0.8rem; font-size: 13px;">AI 诊断模式：ReAct 循环</div>
+      <div style="font-family: monospace; font-size: 12px; line-height: 2; color: rgba(255,255,255,0.6);">
+        <div><span style="color: #a78bfa; font-weight: bold;">Observe</span> ← Context Builder 提供当前网络状态快照</div>
+        <div><span style="color: #60a5fa; font-weight: bold;">Think</span>&nbsp;&nbsp; ← AI 分析可能的根因（LLM 推理）</div>
+        <div><span style="color: #34d399; font-weight: bold;">Act</span>&nbsp;&nbsp;&nbsp;&nbsp; ← 调用 Tool 采集更多数据 或 执行修复</div>
+        <div><span style="color: #fbbf24; font-weight: bold;">Verify</span>&nbsp; ← 对比修复前后数据，确认是否解决</div>
+        <div style="color: rgba(255,255,255,0.3); margin-top: 0.3rem;">↻ 未解决 → 回到 Observe 带新数据继续分析（最多 N 轮）</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Speed Test Design -->
+<div class="mockup" style="margin-top: 1.5rem;">
+  <div class="mockup-header">测速插件设计（内网 + 外网）</div>
+  <div class="mockup-body" style="padding: 1.5rem;">
+    <div style="display: flex; gap: 1rem; flex-wrap: wrap;">
+
+      <div style="flex: 1; min-width: 250px; background: rgba(59,130,246,0.08); border: 1px solid rgba(59,130,246,0.2); border-radius: 10px; padding: 1rem;">
+        <div style="color: #60a5fa; font-weight: bold; margin-bottom: 0.5rem;">🏠 内网测速</div>
+        <div style="color: rgba(255,255,255,0.5); font-size: 12px; line-height: 1.8;">
+          <strong style="color: rgba(255,255,255,0.7);">目的：</strong>定位瓶颈在内网还是外网<br>
+          <strong style="color: rgba(255,255,255,0.7);">方式：</strong>Core ↔ Agent 之间 iperf3 内置测速<br>
+          <strong style="color: rgba(255,255,255,0.7);">诊断：</strong><br>
+          &nbsp;&nbsp;• 路由器 → PC 只有 100Mbps → 网线/网口问题<br>
+          &nbsp;&nbsp;• WiFi 设备只有 200Mbps → 信号/信道/协议问题<br>
+          &nbsp;&nbsp;• 内网正常但外网慢 → 排除内网，聚焦 ISP/DNS
+        </div>
+      </div>
+
+      <div style="flex: 1; min-width: 250px; background: rgba(16,185,129,0.08); border: 1px solid rgba(16,185,129,0.2); border-radius: 10px; padding: 1rem;">
+        <div style="color: #34d399; font-weight: bold; margin-bottom: 0.5rem;">🌐 外网测速</div>
+        <div style="color: rgba(255,255,255,0.5); font-size: 12px; line-height: 1.8;">
+          <strong style="color: rgba(255,255,255,0.7);">目的：</strong>验证 ISP 带宽是否达标<br>
+          <strong style="color: rgba(255,255,255,0.7);">多源交叉验证：</strong><br>
+          &nbsp;&nbsp;• Cloudflare Speed Test (speed.cloudflare.com API)<br>
+          &nbsp;&nbsp;• Speedtest.net (Ookla CLI / API)<br>
+          &nbsp;&nbsp;• Fast.com (Netflix 测速)<br>
+          &nbsp;&nbsp;• 自定义节点（用户可配）<br>
+          <strong style="color: rgba(255,255,255,0.7);">策略：</strong>多节点取中位数，避免单点误导
+        </div>
+      </div>
+
+    </div>
+
+    <div style="margin-top: 1rem; background: rgba(251,191,36,0.08); border: 1px solid rgba(251,191,36,0.15); border-radius: 8px; padding: 0.8rem 1rem; font-size: 12px; color: rgba(255,255,255,0.6); line-height: 1.8;">
+      <span style="color: #fbbf24; font-weight: bold;">💡 AI 联动：</span>
+      内网 950Mbps + 外网 500Mbps → AI 判断："内网链路正常，外网带宽未达标。可能原因：ISP 限速 / 光猫性能瓶颈 / DNS 路由不佳。建议：1. 切换 DNS 到 223.5.5.5 试试 2. 如仍未改善，建议联系运营商报修。"
+    </div>
+  </div>
+</div>
+
+<!-- Agent Communication -->
+<div class="mockup" style="margin-top: 1.5rem;">
+  <div class="mockup-header">Agent 通信协议</div>
+  <div class="mockup-body" style="padding: 1.5rem;">
+
+    <div style="display: flex; gap: 1rem; flex-wrap: wrap; margin-bottom: 1.5rem;">
+
+      <div style="flex: 1; min-width: 200px; background: rgba(59,130,246,0.08); border: 1px solid rgba(59,130,246,0.15); border-radius: 10px; padding: 1rem;">
+        <div style="color: #60a5fa; font-weight: bold; margin-bottom: 0.5rem; font-size: 13px;">发现机制</div>
+        <div style="color: rgba(255,255,255,0.5); font-size: 12px; line-height: 1.8;">
+          <strong style="color: rgba(255,255,255,0.7);">自动：</strong>mDNS 广播<br>
+          Agent 启动时广播 <span style="font-family: monospace; background: rgba(0,0,0,0.3); padding: 0.1rem 0.4rem; border-radius: 3px; font-size: 11px;">_internet-doctor._tcp.local</span><br>
+          Core 监听发现新 Agent → 自动配对<br><br>
+          <strong style="color: rgba(255,255,255,0.7);">手动：</strong>Agent 显示配对码<br>
+          用户在 Dashboard 输入 → 建立连接
+        </div>
+      </div>
+
+      <div style="flex: 1; min-width: 200px; background: rgba(16,185,129,0.08); border: 1px solid rgba(16,185,129,0.15); border-radius: 10px; padding: 1rem;">
+        <div style="color: #34d399; font-weight: bold; margin-bottom: 0.5rem; font-size: 13px;">通信协议</div>
+        <div style="color: rgba(255,255,255,0.5); font-size: 12px; line-height: 1.8;">
+          <strong style="color: rgba(255,255,255,0.7);">传输层：</strong>gRPC over mTLS<br>
+          首次配对时自动交换证书<br><br>
+          <strong style="color: rgba(255,255,255,0.7);">数据上报：</strong>双向流式 gRPC<br>
+          Agent 持续推送指标 → Core 接收<br><br>
+          <strong style="color: rgba(255,255,255,0.7);">指令下发：</strong>Core → Agent RPC 调用<br>
+          采集请求 / 配置更新 / 执行操作
+        </div>
+      </div>
+
+      <div style="flex: 1; min-width: 200px; background: rgba(251,191,36,0.08); border: 1px solid rgba(251,191,36,0.15); border-radius: 10px; padding: 1rem;">
+        <div style="color: #fbbf24; font-weight: bold; margin-bottom: 0.5rem; font-size: 13px;">离线容错</div>
+        <div style="color: rgba(255,255,255,0.5); font-size: 12px; line-height: 1.8;">
+          <strong style="color: rgba(255,255,255,0.7);">Agent 断连时：</strong><br>
+          本地缓存采集数据<br>
+          重连后批量上报<br><br>
+          <strong style="color: rgba(255,255,255,0.7);">Core 离线时：</strong><br>
+          Agent 继续独立采集<br>
+          基础规则本地判断（可选）<br>
+          Core 恢复后同步
+        </div>
+      </div>
+
+    </div>
+
+    <!-- Agent Proto -->
+    <div>
+      <div style="color: rgba(255,255,255,0.9); font-weight: bold; margin-bottom: 0.8rem; font-size: 13px;">Agent 上报数据结构</div>
+      <div style="background: rgba(0,0,0,0.3); border-radius: 8px; padding: 1rem; font-family: monospace; font-size: 12px; line-height: 1.8; color: rgba(255,255,255,0.7); overflow-x: auto;">
+<span style="color: #a78bfa;">message</span> AgentReport {<br>
+&nbsp;&nbsp;<span style="color: #60a5fa;">string</span> agent_id = 1;<br>
+&nbsp;&nbsp;<span style="color: #60a5fa;">string</span> device_type = 2;&nbsp;&nbsp;<span style="color: rgba(255,255,255,0.3);">// router, pc, nas, mobile</span><br>
+&nbsp;&nbsp;<span style="color: #60a5fa;">int64</span> timestamp = 3;<br>
+&nbsp;&nbsp;<span style="color: #a78bfa;">NetworkMetrics</span> network = 4;&nbsp;&nbsp;<span style="color: rgba(255,255,255,0.3);">// 带宽/延迟/丢包/DNS</span><br>
+&nbsp;&nbsp;<span style="color: #a78bfa;">WiFiMetrics</span> wifi = 5;&nbsp;&nbsp;<span style="color: rgba(255,255,255,0.3);">// 信号/信道/连接数</span><br>
+&nbsp;&nbsp;<span style="color: #a78bfa;">SystemMetrics</span> system = 6;&nbsp;&nbsp;<span style="color: rgba(255,255,255,0.3);">// CPU/内存/网卡</span><br>
+&nbsp;&nbsp;<span style="color: #a78bfa;">repeated</span> AppTraffic apps = 7;&nbsp;&nbsp;<span style="color: rgba(255,255,255,0.3);">// 应用流量识别结果</span><br>
+}
+      </div>
+    </div>
+
+  </div>
+</div>

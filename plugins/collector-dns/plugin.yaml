@@ -1,0 +1,11 @@
+name: collector-dns
+version: 0.1.0
+type: collector
+description: Test DNS resolution latency across multiple resolvers and detect pollution
+platforms: [linux, darwin, windows]
+schedule: "0 */10 * * * *"
+dependencies: []
+risk_level: low
+events:
+  publishes: [dns.result, dns.anomaly]
+  subscribes: [schedule.trigger]

@@ -1,0 +1,232 @@
+<h2>用户交互层设计</h2>
+<p class="subtitle">Dashboard + 通知 + AI 对话 + 网络拓扑，简洁/高级双模式</p>
+
+<!-- Mode Switch -->
+<div class="mockup">
+  <div class="mockup-header">双模式切换</div>
+  <div class="mockup-body" style="padding: 1.5rem;">
+    <div class="split">
+
+      <!-- Simple Mode -->
+      <div class="mockup">
+        <div class="mockup-header" style="background: rgba(16,185,129,0.15); color: #34d399;">简洁模式 — 普通用户</div>
+        <div class="mockup-body" style="padding: 1.2rem;">
+          <!-- Status Card -->
+          <div style="background: rgba(16,185,129,0.1); border: 1px solid rgba(16,185,129,0.2); border-radius: 12px; padding: 1rem; text-align: center; margin-bottom: 1rem;">
+            <div style="font-size: 48px; margin-bottom: 0.3rem;">😊</div>
+            <div style="color: #34d399; font-size: 18px; font-weight: bold;">网络状态良好</div>
+            <div style="color: rgba(255,255,255,0.4); font-size: 12px; margin-top: 0.3rem;">下载 920Mbps · 上传 48Mbps · 延迟 8ms</div>
+          </div>
+
+          <!-- Recent Events -->
+          <div style="font-size: 12px;">
+            <div style="color: rgba(255,255,255,0.5); margin-bottom: 0.5rem; font-weight: bold;">最近动态</div>
+            <div style="background: rgba(255,255,255,0.03); border-radius: 8px; padding: 0.6rem 0.8rem; margin-bottom: 0.4rem; display: flex; justify-content: space-between; align-items: center;">
+              <div>
+                <span style="color: #34d399;">✓</span>
+                <span style="color: rgba(255,255,255,0.7);">已优化 WiFi 信道 6→149</span>
+              </div>
+              <span style="color: rgba(255,255,255,0.3); font-size: 11px;">10分钟前</span>
+            </div>
+            <div style="background: rgba(255,255,255,0.03); border-radius: 8px; padding: 0.6rem 0.8rem; margin-bottom: 0.4rem; display: flex; justify-content: space-between; align-items: center;">
+              <div>
+                <span style="color: #34d399;">✓</span>
+                <span style="color: rgba(255,255,255,0.7);">DNS 切换至 223.5.5.5</span>
+              </div>
+              <span style="color: rgba(255,255,255,0.3); font-size: 11px;">1小时前</span>
+            </div>
+            <div style="background: rgba(251,191,36,0.05); border: 1px solid rgba(251,191,36,0.1); border-radius: 8px; padding: 0.6rem 0.8rem; display: flex; justify-content: space-between; align-items: center;">
+              <div>
+                <span style="color: #fbbf24;">⚠</span>
+                <span style="color: rgba(255,255,255,0.7);">外网带宽仅 500Mbps</span>
+              </div>
+              <span style="background: rgba(251,191,36,0.15); color: #fbbf24; padding: 0.2rem 0.5rem; border-radius: 4px; font-size: 10px; cursor: pointer;">联系运营商</span>
+            </div>
+          </div>
+
+          <!-- Chat Entry -->
+          <div style="margin-top: 1rem; background: rgba(255,255,255,0.05); border-radius: 20px; padding: 0.6rem 1rem; display: flex; align-items: center; gap: 0.5rem;">
+            <span style="color: rgba(255,255,255,0.3); font-size: 13px;">💬 问问网络医生...</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Advanced Mode -->
+      <div class="mockup">
+        <div class="mockup-header" style="background: rgba(59,130,246,0.15); color: #60a5fa;">高级模式 — 技术用户</div>
+        <div class="mockup-body" style="padding: 1.2rem;">
+          <!-- Nav Tabs -->
+          <div style="display: flex; gap: 0.3rem; margin-bottom: 1rem; font-size: 11px;">
+            <span style="background: rgba(59,130,246,0.2); color: #60a5fa; padding: 0.3rem 0.6rem; border-radius: 4px;">概览</span>
+            <span style="background: rgba(255,255,255,0.05); color: rgba(255,255,255,0.5); padding: 0.3rem 0.6rem; border-radius: 4px;">拓扑</span>
+            <span style="background: rgba(255,255,255,0.05); color: rgba(255,255,255,0.5); padding: 0.3rem 0.6rem; border-radius: 4px;">设备</span>
+            <span style="background: rgba(255,255,255,0.05); color: rgba(255,255,255,0.5); padding: 0.3rem 0.6rem; border-radius: 4px;">流量</span>
+            <span style="background: rgba(255,255,255,0.05); color: rgba(255,255,255,0.5); padding: 0.3rem 0.6rem; border-radius: 4px;">日志</span>
+            <span style="background: rgba(255,255,255,0.05); color: rgba(255,255,255,0.5); padding: 0.3rem 0.6rem; border-radius: 4px;">插件</span>
+          </div>
+
+          <!-- Metrics Grid -->
+          <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; margin-bottom: 0.8rem; font-size: 11px;">
+            <div style="background: rgba(255,255,255,0.03); border-radius: 6px; padding: 0.5rem;">
+              <div style="color: rgba(255,255,255,0.4);">内网吞吐</div>
+              <div style="color: #34d399; font-size: 16px; font-weight: bold;">941 <span style="font-size: 11px;">Mbps</span></div>
+            </div>
+            <div style="background: rgba(255,255,255,0.03); border-radius: 6px; padding: 0.5rem;">
+              <div style="color: rgba(255,255,255,0.4);">外网下载</div>
+              <div style="color: #fbbf24; font-size: 16px; font-weight: bold;">503 <span style="font-size: 11px;">Mbps</span></div>
+            </div>
+            <div style="background: rgba(255,255,255,0.03); border-radius: 6px; padding: 0.5rem;">
+              <div style="color: rgba(255,255,255,0.4);">延迟 (avg)</div>
+              <div style="color: #34d399; font-size: 16px; font-weight: bold;">8.2 <span style="font-size: 11px;">ms</span></div>
+            </div>
+            <div style="background: rgba(255,255,255,0.03); border-radius: 6px; padding: 0.5rem;">
+              <div style="color: rgba(255,255,255,0.4);">丢包率</div>
+              <div style="color: #34d399; font-size: 16px; font-weight: bold;">0.01<span style="font-size: 11px;">%</span></div>
+            </div>
+          </div>
+
+          <!-- Mini Topology -->
+          <div style="background: rgba(255,255,255,0.03); border-radius: 6px; padding: 0.5rem; font-size: 10px; font-family: monospace; color: rgba(255,255,255,0.5); text-align: center; line-height: 1.6;">
+            🌐 ISP ─── 📦 光猫 ─── 📡 路由器 ─┬─ 💻 PC<br>
+            &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;├─ 📱 iPhone<br>
+            &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;└─ 🗄️ NAS
+          </div>
+
+          <!-- Device List -->
+          <div style="margin-top: 0.5rem; font-size: 11px;">
+            <div style="display: flex; justify-content: space-between; padding: 0.3rem 0; border-bottom: 1px solid rgba(255,255,255,0.05); color: rgba(255,255,255,0.4);">
+              <span>设备</span><span>IP</span><span>带宽占用</span><span>状态</span>
+            </div>
+            <div style="display: flex; justify-content: space-between; padding: 0.3rem 0; color: rgba(255,255,255,0.6);">
+              <span>💻 PC</span><span style="font-family: monospace;">.101</span><span>320Mbps</span><span style="color: #34d399;">●</span>
+            </div>
+            <div style="display: flex; justify-content: space-between; padding: 0.3rem 0; color: rgba(255,255,255,0.6);">
+              <span>📱 iPhone</span><span style="font-family: monospace;">.102</span><span>45Mbps</span><span style="color: #34d399;">●</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+</div>
+
+<!-- Notification System -->
+<div class="mockup" style="margin-top: 1.5rem;">
+  <div class="mockup-header">通知系统设计</div>
+  <div class="mockup-body" style="padding: 1.5rem;">
+    <div style="display: flex; gap: 1rem; flex-wrap: wrap;">
+
+      <div style="flex: 1; min-width: 200px;">
+        <div style="color: rgba(255,255,255,0.9); font-weight: bold; margin-bottom: 0.8rem; font-size: 13px;">通知分级</div>
+        <div style="font-size: 12px; line-height: 2.2;">
+          <div style="display: flex; align-items: center; gap: 0.5rem;">
+            <span style="background: rgba(239,68,68,0.15); color: #f87171; padding: 0.15rem 0.5rem; border-radius: 4px; font-size: 11px; min-width: 36px; text-align: center;">紧急</span>
+            <span style="color: rgba(255,255,255,0.6);">网络完全中断、安全威胁</span>
+          </div>
+          <div style="display: flex; align-items: center; gap: 0.5rem;">
+            <span style="background: rgba(251,191,36,0.15); color: #fbbf24; padding: 0.15rem 0.5rem; border-radius: 4px; font-size: 11px; min-width: 36px; text-align: center;">警告</span>
+            <span style="color: rgba(255,255,255,0.6);">带宽异常、设备离线、需确认操作</span>
+          </div>
+          <div style="display: flex; align-items: center; gap: 0.5rem;">
+            <span style="background: rgba(59,130,246,0.15); color: #60a5fa; padding: 0.15rem 0.5rem; border-radius: 4px; font-size: 11px; min-width: 36px; text-align: center;">信息</span>
+            <span style="color: rgba(255,255,255,0.6);">自动优化完成、日报/周报</span>
+          </div>
+          <div style="display: flex; align-items: center; gap: 0.5rem;">
+            <span style="background: rgba(255,255,255,0.08); color: rgba(255,255,255,0.5); padding: 0.15rem 0.5rem; border-radius: 4px; font-size: 11px; min-width: 36px; text-align: center;">静默</span>
+            <span style="color: rgba(255,255,255,0.6);">常规采集日志，仅 Dashboard 可见</span>
+          </div>
+        </div>
+      </div>
+
+      <div style="flex: 1; min-width: 200px;">
+        <div style="color: rgba(255,255,255,0.9); font-weight: bold; margin-bottom: 0.8rem; font-size: 13px;">推送渠道</div>
+        <div style="font-size: 12px; line-height: 2.2; color: rgba(255,255,255,0.6);">
+          <div>📱 <strong style="color: rgba(255,255,255,0.7);">系统通知</strong> — PC/Mac/手机原生推送</div>
+          <div>🌐 <strong style="color: rgba(255,255,255,0.7);">WebSocket</strong> — Dashboard 实时更新</div>
+          <div>💬 <strong style="color: rgba(255,255,255,0.7);">微信 / Telegram Bot</strong> — 可选集成</div>
+          <div>📧 <strong style="color: rgba(255,255,255,0.7);">邮件</strong> — 日报/周报摘要</div>
+          <div>🔗 <strong style="color: rgba(255,255,255,0.7);">Webhook</strong> — 对接 Home Assistant 等</div>
+        </div>
+      </div>
+
+      <div style="flex: 1; min-width: 200px;">
+        <div style="color: rgba(255,255,255,0.9); font-weight: bold; margin-bottom: 0.8rem; font-size: 13px;">通知卡片示例</div>
+        <div style="background: rgba(0,0,0,0.3); border-radius: 12px; padding: 1rem; border: 1px solid rgba(255,255,255,0.08);">
+          <div style="display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.5rem;">
+            <span style="font-size: 16px;">🩺</span>
+            <span style="color: rgba(255,255,255,0.8); font-weight: bold; font-size: 13px;">Internet Doctor</span>
+            <span style="color: rgba(255,255,255,0.3); font-size: 11px; margin-left: auto;">刚刚</span>
+          </div>
+          <div style="color: rgba(255,255,255,0.7); font-size: 12px; line-height: 1.6; margin-bottom: 0.8rem;">
+            检测到下载速度异常（503Mbps / 签约1000Mbps）。已自动切换 WiFi 信道至 5GHz-149，速度恢复至 920Mbps。
+          </div>
+          <div style="display: flex; gap: 0.5rem;">
+            <span style="background: rgba(59,130,246,0.15); color: #60a5fa; padding: 0.3rem 0.8rem; border-radius: 6px; font-size: 11px; cursor: pointer;">查看详情</span>
+            <span style="background: rgba(255,255,255,0.05); color: rgba(255,255,255,0.5); padding: 0.3rem 0.8rem; border-radius: 6px; font-size: 11px; cursor: pointer;">撤销操作</span>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+</div>
+
+<!-- AI Chat -->
+<div class="mockup" style="margin-top: 1.5rem;">
+  <div class="mockup-header">AI 对话界面</div>
+  <div class="mockup-body" style="padding: 1.5rem;">
+    <div style="max-width: 500px; margin: 0 auto;">
+
+      <!-- User message -->
+      <div style="display: flex; justify-content: flex-end; margin-bottom: 1rem;">
+        <div style="background: rgba(59,130,246,0.2); border-radius: 12px 12px 2px 12px; padding: 0.8rem 1rem; max-width: 80%; font-size: 13px; color: rgba(255,255,255,0.8);">
+          为什么我打游戏老是延迟高？
+        </div>
+      </div>
+
+      <!-- AI Response -->
+      <div style="display: flex; gap: 0.5rem; margin-bottom: 1rem;">
+        <div style="width: 28px; height: 28px; background: rgba(16,185,129,0.2); border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 14px; flex-shrink: 0;">🩺</div>
+        <div style="background: rgba(255,255,255,0.05); border-radius: 2px 12px 12px 12px; padding: 0.8rem 1rem; font-size: 13px; color: rgba(255,255,255,0.7); line-height: 1.8;">
+          我分析了你最近 24 小时的网络数据，发现：<br><br>
+          1. 你的 <strong style="color: rgba(255,255,255,0.9);">WiFi 信号波动较大</strong>（-65dBm ~ -78dBm），可能和路由器距离较远<br>
+          2. 游戏服务器延迟均值 45ms，但 <strong style="color: #fbbf24;">抖动达到 ±30ms</strong>，这是卡顿的主因<br>
+          3. 你的 NAS 每晚 8 点有备份任务，和你打游戏时段重叠<br><br>
+          <strong style="color: rgba(255,255,255,0.9);">建议方案：</strong>
+
+          <div style="margin-top: 0.5rem; display: flex; flex-direction: column; gap: 0.4rem;">
+            <div style="background: rgba(16,185,129,0.1); border: 1px solid rgba(16,185,129,0.15); border-radius: 8px; padding: 0.5rem 0.8rem; display: flex; justify-content: space-between; align-items: center;">
+              <span style="font-size: 12px;">为游戏设备启用 QoS 优先</span>
+              <span style="background: rgba(16,185,129,0.2); color: #34d399; padding: 0.2rem 0.5rem; border-radius: 4px; font-size: 10px;">一键应用</span>
+            </div>
+            <div style="background: rgba(59,130,246,0.1); border: 1px solid rgba(59,130,246,0.15); border-radius: 8px; padding: 0.5rem 0.8rem; display: flex; justify-content: space-between; align-items: center;">
+              <span style="font-size: 12px;">NAS 备份改到凌晨 3 点</span>
+              <span style="background: rgba(59,130,246,0.2); color: #60a5fa; padding: 0.2rem 0.5rem; border-radius: 4px; font-size: 10px;">一键应用</span>
+            </div>
+            <div style="background: rgba(251,191,36,0.1); border: 1px solid rgba(251,191,36,0.15); border-radius: 8px; padding: 0.5rem 0.8rem; display: flex; justify-content: space-between; align-items: center;">
+              <span style="font-size: 12px;">建议使用网线连接（WiFi 信号不稳定）</span>
+              <span style="background: rgba(251,191,36,0.2); color: #fbbf24; padding: 0.2rem 0.5rem; border-radius: 4px; font-size: 10px;">硬件建议</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Input -->
+      <div style="background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.1); border-radius: 20px; padding: 0.6rem 1rem; display: flex; align-items: center; gap: 0.5rem;">
+        <span style="color: rgba(255,255,255,0.3); font-size: 13px; flex: 1;">继续提问...</span>
+        <span style="color: rgba(59,130,246,0.5); font-size: 16px;">↑</span>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Key Design Points -->
+<div class="section" style="margin-top: 1.5rem; padding: 1.2rem 1.5rem; background: rgba(255,255,255,0.03); border-radius: 12px; border: 1px solid rgba(255,255,255,0.06); line-height: 1.8; color: rgba(255,255,255,0.7); font-size: 13px;">
+  <strong style="color: rgba(255,255,255,0.9);">交互设计要点：</strong><br>
+  • <strong>模式切换无损：</strong>简洁 ↔ 高级随时切换，数据和状态完全共享<br>
+  • <strong>对话有记忆：</strong>AI 对话基于已采集的历史数据回答，不是通用聊天<br>
+  • <strong>操作可回滚：</strong>所有自动执行的操作都可一键撤销<br>
+  • <strong>通知不扰民：</strong>用户可设置免打扰时段、按级别过滤、合并同类通知<br>
+  • <strong>响应式布局：</strong>Dashboard 适配 PC 浏览器和手机浏览器，无需单独开发 App
+</div>
