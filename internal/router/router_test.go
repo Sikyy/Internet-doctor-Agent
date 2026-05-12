@@ -38,3 +38,16 @@ func TestDetectTimeout(t *testing.T) {
 		t.Fatal("expected error for unreachable host")
 	}
 }
+
+func TestOpenWrtRegistered(t *testing.T) {
+	adapters := AllAdapters()
+	found := false
+	for _, a := range adapters {
+		if a.Name() == "openwrt" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("openwrt adapter not registered")
+	}
+}
