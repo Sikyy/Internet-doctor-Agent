@@ -19,7 +19,7 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("GET /api/config", s.handleGetConfig)
 	s.mux.HandleFunc("PUT /api/config", s.handleUpdateConfig)
 	s.mux.HandleFunc("POST /api/config/verify", s.handleVerifyAPIKey)
-	s.mux.HandleFunc("GET /api/config/models", s.handleListModels)
+	s.mux.HandleFunc("POST /api/config/models", s.handleListModels)
 	s.mux.HandleFunc("/ws", s.wsHub.HandleWS)
 
 	distFS, _ := fs.Sub(web.StaticFiles, "dist")

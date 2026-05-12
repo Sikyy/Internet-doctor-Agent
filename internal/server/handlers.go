@@ -277,7 +277,17 @@ type modelInfo struct {
 }
 
 func (s *Server) handleListModels(w http.ResponseWriter, r *http.Request) {
-	provider := r.URL.Query().Get("provider")
+	var body struct {
+		Provider string `json:"provider"`
+		BaseURL  string `json:"base_url"`
+		APIKey   string `json:"api_key"`
+		Format   string `json:"format"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		http.Error(w, "invalid request", 400)
+		return
+	}
+	provider := body.Provider
 
 	switch provider {
 	case "claude":
@@ -328,9 +338,9 @@ func (s *Server) handleListModels(w http.ResponseWriter, r *http.Request) {
 		}
 		json.NewEncoder(w).Encode(models)
 	case "custom":
-		baseURL := r.URL.Query().Get("base_url")
-		apiKey := r.URL.Query().Get("api_key")
-		format := r.URL.Query().Get("format")
+		baseURL := body.BaseURL
+		apiKey := body.APIKey
+		format := body.Format
 		if baseURL == "" {
 			json.NewEncoder(w).Encode([]modelInfo{})
 			return

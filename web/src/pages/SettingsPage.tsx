@@ -24,10 +24,10 @@ export default function SettingsPage() {
     })
   }, [])
 
-  async function loadModels(provider: string, baseURL?: string, format?: string) {
+  async function loadModels(provider: string, baseURL?: string, format?: string, apiKey?: string) {
     setLoadingModels(true)
     try {
-      const m = await fetchModels(provider, baseURL, undefined, format)
+      const m = await fetchModels(provider, baseURL, apiKey, format)
       setModels(m)
     } catch {
       setModels([])
@@ -65,7 +65,7 @@ export default function SettingsPage() {
 
   async function handleFetchCustomModels() {
     if (!aiConfig.custom_base_url) return
-    loadModels('custom', aiConfig.custom_base_url, aiConfig.custom_format)
+    loadModels('custom', aiConfig.custom_base_url, aiConfig.custom_format, apiKeyInput)
   }
 
   async function handleSaveAI() {

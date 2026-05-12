@@ -58,10 +58,10 @@ export async function verifyAPIKey(provider: string, apiKey: string, baseURL?: s
 }
 
 export async function fetchModels(provider: string, baseURL?: string, apiKey?: string, format?: string): Promise<ModelInfo[]> {
-  const params = new URLSearchParams({ provider })
-  if (baseURL) params.set('base_url', baseURL)
-  if (apiKey) params.set('api_key', apiKey)
-  if (format) params.set('format', format)
-  const res = await fetch(`${BASE}/config/models?${params}`)
+  const res = await fetch(`${BASE}/config/models`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ provider, base_url: baseURL, api_key: apiKey, format }),
+  })
   return res.json()
 }
