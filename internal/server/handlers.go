@@ -11,6 +11,7 @@ import (
 
 	"github.com/Sikyy/Internet-doctor-Agent/internal/config"
 	"github.com/Sikyy/Internet-doctor-Agent/internal/storage"
+	pb "github.com/Sikyy/Internet-doctor-Agent/proto/pluginpb"
 )
 
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
@@ -435,4 +436,99 @@ func (s *Server) handleListModels(w http.ResponseWriter, r *http.Request) {
 	default:
 		json.NewEncoder(w).Encode([]modelInfo{})
 	}
+}
+
+func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
+	metrics, _ := s.db.GetAllLatestMetrics()
+
+	netMetrics := map[string]any{}
+	for _, m := range metrics {
+		key := m.PluginName + "." + m.Name
+		netMetrics[key] = map[string]any{
+			"value":     m.Value,
+			"unit":      m.Unit,
+			"tags":      m.Tags,
+			"timestamp": m.Timestamp,
+		}
+	}
+
+	plugins := make([]map[string]any, 0)
+	if s.pluginMgr != nil {
+		for name, inst := range s.pluginMgr.Registry().All() {
+			plugins = append(plugins, map[string]any{
+				"name":    name,
+				"type":    inst.Manifest.Type,
+				"healthy": inst.Healthy,
+			})
+		}
+	}
+
+	diagTotal := 0
+	diagUnresolved := 0
+	s.db.Get(&diagTotal, "SELECT COUNT(*) FROM diagnosis_records")
+	s.db.Get(&diagUnresolved, "SELECT COUNT(*) FROM diagnosis_records WHERE resolved = false OR resolved IS NULL")
+
+	json.NewEncoder(w).Encode(map[string]any{
+		"metrics":          netMetrics,
+		"plugins":          plugins,
+		"diagnosis_total":  diagTotal,
+		"diag_unresolved":  diagUnresolved,
+		"has_data":         len(metrics) > 0,
+	})
+}
+
+func (s *Server) handleCollect(w http.ResponseWriter, r *http.Request) {
+	if s.pluginMgr == nil {
+		http.Error(w, "no plugin manager", 500)
+		return
+	}
+
+	collectors := s.pluginMgr.Registry().ByType("collector")
+	results := make([]map[string]any, 0)
+
+	for _, inst := range collectors {
+		ctx := r.Context()
+		stream, err := inst.Client.Collect(ctx, &pb.CollectRequest{})
+		if err != nil {
+			results = append(results, map[string]any{
+				"plugin": inst.Manifest.Name,
+				"error":  err.Error(),
+			})
+			continue
+		}
+
+		var pluginMetrics []map[string]any
+		for {
+			md, err := stream.Recv()
+			if err != nil {
+				break
+			}
+			metric := &storage.Metric{
+				PluginName: inst.Manifest.Name,
+				Name:       md.Name,
+				Value:      md.Value,
+				Unit:       md.Unit,
+				Timestamp:  time.Now(),
+			}
+			if md.Tags != nil {
+				tagsJSON, _ := json.Marshal(md.Tags)
+				metric.Tags = string(tagsJSON)
+			}
+			s.db.InsertMetric(metric)
+			pluginMetrics = append(pluginMetrics, map[string]any{
+				"name":  md.Name,
+				"value": md.Value,
+				"unit":  md.Unit,
+			})
+		}
+		results = append(results, map[string]any{
+			"plugin":  inst.Manifest.Name,
+			"metrics": pluginMetrics,
+		})
+	}
+
+	json.NewEncoder(w).Encode(map[string]any{
+		"status":  "ok",
+		"results": results,
+	})
 }

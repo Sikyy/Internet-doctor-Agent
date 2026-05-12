@@ -34,3 +34,20 @@ func (db *DB) GetLatestMetric(pluginName, name string) (*Metric, error) {
 	}
 	return &m, nil
 }
+
+// GetAllLatestMetrics returns the most recent metric for each (plugin_name, name) pair.
+func (db *DB) GetAllLatestMetrics() ([]Metric, error) {
+	var metrics []Metric
+	err := db.Select(&metrics,
+		`SELECT m.* FROM metrics m
+		 INNER JOIN (
+		   SELECT plugin_name, name, MAX(timestamp) as max_ts
+		   FROM metrics GROUP BY plugin_name, name
+		 ) latest ON m.plugin_name = latest.plugin_name
+		   AND m.name = latest.name AND m.timestamp = latest.max_ts`,
+	)
+	if metrics == nil {
+		metrics = []Metric{}
+	}
+	return metrics, err
+}

@@ -46,3 +46,16 @@ export interface ModelInfo {
   recommended: boolean
   description: string
 }
+
+export interface DashboardData {
+  metrics: Record<string, { value: number; unit: string; tags: string; timestamp: string }>
+  plugins: { name: string; type: string; healthy: boolean }[]
+  diagnosis_total: number
+  diag_unresolved: number
+  has_data: boolean
+}
+
+export interface CollectResult {
+  status: string
+  results: { plugin: string; metrics?: { name: string; value: number; unit: string }[]; error?: string }[]
+}

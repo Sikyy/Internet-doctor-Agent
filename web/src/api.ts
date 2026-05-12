@@ -1,4 +1,4 @@
-import type { Event, DiagnosisOutput, PluginInfo, AIConfig, ModelInfo } from './types'
+import type { Event, DiagnosisOutput, PluginInfo, AIConfig, ModelInfo, DashboardData, CollectResult } from './types'
 
 const BASE = '/api'
 
@@ -54,6 +54,16 @@ export async function verifyAPIKey(provider: string, apiKey: string, baseURL?: s
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ provider, api_key: apiKey, base_url: baseURL, format }),
   })
+  return res.json()
+}
+
+export async function fetchDashboard(): Promise<DashboardData> {
+  const res = await fetch(`${BASE}/dashboard`)
+  return res.json()
+}
+
+export async function runCollect(): Promise<CollectResult> {
+  const res = await fetch(`${BASE}/collect`, { method: 'POST' })
   return res.json()
 }
 
