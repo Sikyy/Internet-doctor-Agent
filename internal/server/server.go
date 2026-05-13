@@ -76,3 +76,57 @@ func (s *Server) Start(ctx context.Context) error {
 func (s *Server) SetRouterAdapter(a router.Adapter) {
 	s.routerAdapter = a
 }
+
+// GetNetworkSnapshot implements ai.NetworkSnapshotProvider.
+func (s *Server) GetNetworkSnapshot() *ai.NetworkSnapshot {
+	snap := &ai.NetworkSnapshot{
+		GatewayIP: s.detectGateway(),
+	}
+
+	if s.lastDetect != nil {
+		if s.lastDetect.Gateway != nil {
+			snap.RouterBrand = s.lastDetect.Gateway.Brand
+			snap.RouterModel = s.lastDetect.Gateway.Model
+		}
+		for _, d := range s.lastDetect.LANDevices {
+			snap.Devices = append(snap.Devices, ai.NetworkDevice{
+				IP:       d.IP,
+				MAC:      d.MAC,
+				Hostname: d.Hostname,
+				Vendor:   d.Vendor,
+				DevType:  d.DevType,
+				ConnType: d.ConnType,
+				IsLocal:  d.IsLocal,
+			})
+		}
+	}
+
+	if s.lastDiscovery != nil {
+		if s.lastDiscovery.WAN != nil {
+			snap.WANIP = s.lastDiscovery.WAN.ExternalIP
+		}
+		if s.lastDiscovery.Trace != nil {
+			snap.DoubleNAT = s.lastDiscovery.Trace.DoubleNAT
+			snap.HopCount = s.lastDiscovery.Trace.HopCount
+		}
+		// Enrich device types from mDNS
+		mdnsMap := map[string]string{}
+		for _, m := range s.lastDiscovery.MDNSDevices {
+			if m.IP != "" && m.DevType != "" {
+				mdnsMap[m.IP] = m.DevType
+			}
+		}
+		for i := range snap.Devices {
+			if dt, ok := mdnsMap[snap.Devices[i].IP]; ok {
+				snap.Devices[i].DevType = dt
+			}
+		}
+	}
+
+	for _, n := range s.cfg.Networks {
+		snap.WiFiSSIDs = append(snap.WiFiSSIDs, n.SSID)
+	}
+
+	snap.DeviceCount = len(snap.Devices)
+	return snap
+}

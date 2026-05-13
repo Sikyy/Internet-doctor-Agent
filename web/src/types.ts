@@ -89,6 +89,7 @@ export interface LANDevice {
   ip: string
   hostname: string
   vendor?: string
+  dev_type?: string
   is_local: boolean
   conn_type: string
 }

@@ -71,6 +71,7 @@ func main() {
 	orchestrator := ai.NewOrchestrator(provider, contextBuilder, toolRegistry, bus, db, cfg.AI.MaxReActRounds, logger)
 
 	srv := server.NewServer(db, cfg, cfgPath, orchestrator, pluginMgr, logger, cfg.Server.Port)
+	contextBuilder.SetNetworkProvider(srv)
 
 	if cfg.Router.GatewayIP != "" && cfg.Router.Brand != "" {
 		go func() {

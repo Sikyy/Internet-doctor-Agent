@@ -184,6 +184,20 @@ function computeQuality(download?: number, latency?: number, loss?: number) {
   return { streaming, gaming, calling } as Record<string, 'good' | 'fair' | 'bad' | 'unknown'>
 }
 
+const devTypeLabels: Record<string, string> = {
+  phone: 'Phone', laptop: 'Laptop', desktop: 'Desktop', pc: 'PC', tablet: 'Tablet',
+  tv: 'Smart TV', game_console: 'Game Console', printer: 'Printer',
+  nas: 'NAS', speaker: 'Speaker', smart_home: 'Smart Home', smart_light: 'Smart Light',
+  camera: 'Camera', vacuum: 'Robot Vacuum', iot: 'IoT Device',
+  router: 'Router', modem: 'Modem/CPE', sbc: 'SBC', vm: 'Virtual Machine',
+  media: 'Media Device',
+}
+
+function devTypeLabel(dt?: string): string {
+  if (!dt) return ''
+  return devTypeLabels[dt] || dt
+}
+
 function buildTopologyFromDetect(result: RouterDetectResult, wifiGroups?: WiFiGroup[], discovery?: DiscoveryResult): TopologyData {
   const nodes: TopoNode[] = []
   const edges: TopoEdge[] = []
@@ -281,7 +295,10 @@ function buildTopologyFromDetect(result: RouterDetectResult, wifiGroups?: WiFiGr
       if (dev.is_local) label += ' (this device)'
       const nodeId = 'lan-' + (dev.mac || dev.ip)
       const connectTo = meshClientMap.get(dev.ip) || parentID
-      nodes.push({ id: nodeId, type: 'device', label, ip: dev.ip, online: true })
+      nodes.push({
+        id: nodeId, type: 'device', label, ip: dev.ip, online: true,
+        dev_type: dev.dev_type,
+      })
       edges.push({
         from: connectTo, to: nodeId,
         type: dev.conn_type === 'wifi' ? 'wifi' : 'lan',
@@ -829,6 +846,8 @@ export default function HomePage() {
                       <div className="flex-1 min-w-0">
                         <div className="text-xs text-gray-300 truncate">{node.label}</div>
                         <div className="text-[10px] text-gray-600 truncate">
+                          {node.dev_type && <span className="text-gray-500">{devTypeLabel(node.dev_type)}</span>}
+                          {node.dev_type && node.ip && <span className="mx-1">·</span>}
                           {node.ip && <span>{node.ip}</span>}
                           {node.ip && <span className="mx-1">·</span>}
                           <span className={edge === 'wifi' ? 'text-purple-500' : ''}>{connLabel}</span>
@@ -852,7 +871,7 @@ export default function HomePage() {
                 const client = clientSpeeds.find(c => c.ip === node.ip)
                 return (
                   <div className="mt-2 pt-2 border-t border-gray-700/40 space-y-1 text-[10px]">
-                    <div className="flex justify-between"><span className="text-gray-500">Type</span><span className="text-gray-400">{node.type.toUpperCase()}</span></div>
+                    <div className="flex justify-between"><span className="text-gray-500">Type</span><span className="text-gray-400">{devTypeLabel(node.dev_type) || node.type.toUpperCase()}</span></div>
                     {node.ip && <div className="flex justify-between"><span className="text-gray-500">IP</span><span className="text-gray-400">{node.ip}</span></div>}
                     {mac && <div className="flex justify-between"><span className="text-gray-500">MAC</span><span className="text-gray-400 font-mono">{mac}</span></div>}
                     {client?.hostname && <div className="flex justify-between"><span className="text-gray-500">Host</span><span className="text-gray-400 truncate ml-2">{client.hostname}</span></div>}
