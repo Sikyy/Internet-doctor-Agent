@@ -19,7 +19,10 @@ type Server struct {
 	cfgPath       string
 	orchestrator  *ai.Orchestrator
 	pluginMgr     *plugin.Manager
-	routerAdapter router.Adapter
+	routerAdapter  router.Adapter
+	networkAdapters map[string]router.Adapter
+	lastDetect     *router.DetectResult
+	lastDiscovery *router.DiscoveryResult
 	wsHub         *WSHub
 	port          int
 	mux           *http.ServeMux
@@ -39,15 +42,16 @@ func NewServer(
 		logger = slog.Default()
 	}
 	s := &Server{
-		db:           db,
-		cfg:          cfg,
-		cfgPath:      cfgPath,
-		orchestrator: orchestrator,
-		pluginMgr:    pluginMgr,
-		wsHub:        NewWSHub(logger),
-		port:         port,
-		mux:          http.NewServeMux(),
-		logger:       logger,
+		db:              db,
+		cfg:             cfg,
+		cfgPath:         cfgPath,
+		orchestrator:    orchestrator,
+		pluginMgr:       pluginMgr,
+		networkAdapters: make(map[string]router.Adapter),
+		wsHub:           NewWSHub(logger),
+		port:            port,
+		mux:             http.NewServeMux(),
+		logger:          logger,
 	}
 	s.registerRoutes()
 	return s

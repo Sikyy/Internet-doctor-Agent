@@ -84,10 +84,54 @@ export interface RouterInfo {
   ip: string
 }
 
+export interface LANDevice {
+  mac: string
+  ip: string
+  hostname: string
+  vendor?: string
+  is_local: boolean
+  conn_type: string
+}
+
+export interface DiscoveredDevice {
+  ip: string
+  mac?: string
+  hostname?: string
+  model?: string
+  type: string
+  source: string
+}
+
+export interface MeshNode {
+  mac: string
+  ip: string
+  model: string
+  role: string
+  band?: string
+  clients?: RouterClient[]
+  online: boolean
+  conn_type: string
+}
+
+export interface WANLink {
+  name: string
+  type: string
+  ip?: string
+  status: string
+  priority: number
+}
+
 export interface RouterDetectResult {
   detected: boolean
   gateway: string
-  info?: RouterInfo
+  is_ont: boolean
+  gateway_info?: RouterInfo
+  router?: RouterInfo
+  devices?: RouterInfo[]
+  lan_devices?: LANDevice[]
+  discovered_devices?: DiscoveredDevice[]
+  mesh_nodes?: MeshNode[]
+  wan_links?: WANLink[]
   error?: string
 }
 
@@ -103,20 +147,65 @@ export interface RouterClient {
 
 export interface TopoNode {
   id: string
-  type: 'isp' | 'router' | 'device'
+  type: 'isp' | 'ont' | 'router' | 'device'
   label: string
   ip?: string
   online: boolean
   interface?: string
+  dev_type?: string
 }
 
 export interface TopoEdge {
   from: string
   to: string
   type: 'wan' | 'lan' | 'wifi'
+  label?: string
 }
 
 export interface TopologyData {
   nodes: TopoNode[]
   edges: TopoEdge[]
+}
+
+export interface WiFiNetwork {
+  ssid: string
+  bssid: string
+  channel: number
+  band: string
+  signal: number
+  security: string
+}
+
+export interface WiFiGroup {
+  bssid_prefix?: string
+  ssid_stem?: string
+  vendor?: string
+  networks: WiFiNetwork[]
+  is_mine: boolean
+}
+
+export interface MDNSService {
+  name: string
+  type: string
+  ip: string
+  port?: number
+  hostname: string
+  dev_type: string
+}
+
+export interface NetworkEntry {
+  ssid: string
+  gateway_ip: string
+  brand: string
+  username: string
+  connected: boolean
+}
+
+export interface DiscoveryResult {
+  lan_devices: LANDevice[]
+  mdns_devices: MDNSService[]
+  ssdp_devices: DiscoveredDevice[]
+  wifi_groups: WiFiGroup[]
+  wan?: { external_ip: string; connection_type: string; status: string }
+  trace?: { hops: { hop: number; ip: string; rtt: string; is_local: boolean }[]; double_nat: boolean; hop_count: number }
 }

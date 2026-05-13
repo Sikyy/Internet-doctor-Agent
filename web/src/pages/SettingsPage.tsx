@@ -1,9 +1,8 @@
 import { useEffect, useState } from 'react'
-import { fetchPlugins, fetchConfig, saveAIConfig, verifyAPIKey, fetchModels } from '../api'
-import type { PluginInfo, AIConfig, ModelInfo } from '../types'
+import { fetchConfig, saveAIConfig, verifyAPIKey, fetchModels, fetchRouterConfig, detectRouter, loginRouter } from '../api'
+import type { AIConfig, ModelInfo } from '../types'
 
 export default function SettingsPage() {
-  const [plugins, setPlugins] = useState<PluginInfo[]>([])
   const [aiConfig, setAiConfig] = useState<AIConfig>({
     provider: 'ollama', api_key_set: false, model: '',
     ollama_url: 'http://localhost:11434', custom_base_url: '', custom_format: 'openai',
@@ -17,12 +16,28 @@ export default function SettingsPage() {
   const [loadingModels, setLoadingModels] = useState(false)
   const [modelError, setModelError] = useState('')
 
+  const [routerIP, setRouterIP] = useState('')
+  const [routerBrand, setRouterBrand] = useState('')
+  const [routerUser, setRouterUser] = useState('admin')
+  const [routerPass, setRouterPass] = useState('')
+  const [routerConnected, setRouterConnected] = useState(false)
+  const [adapters, setAdapters] = useState<string[]>([])
+  const [detecting, setDetecting] = useState(false)
+  const [routerLogging, setRouterLogging] = useState(false)
+  const [routerMsg, setRouterMsg] = useState('')
+
   useEffect(() => {
-    fetchPlugins().then(setPlugins)
     fetchConfig().then(cfg => {
       setAiConfig(cfg)
       loadModels(cfg.provider, cfg.custom_base_url, cfg.custom_format)
     })
+    fetchRouterConfig().then(rc => {
+      if (rc.gateway_ip) setRouterIP(rc.gateway_ip)
+      if (rc.brand) setRouterBrand(rc.brand)
+      if (rc.username) setRouterUser(rc.username)
+      setRouterConnected(rc.connected)
+      setAdapters(rc.adapters || [])
+    }).catch(() => {})
   }, [])
 
   async function loadModels(provider: string, baseURL?: string, format?: string, apiKey?: string) {
@@ -262,22 +277,123 @@ export default function SettingsPage() {
       </section>
 
       <section>
-        <h2 className="text-lg font-bold mb-4">Plugins</h2>
-        <div className="space-y-2">
-          {plugins.map(p => (
-            <div key={p.name} className="flex justify-between items-center bg-gray-800 rounded-lg p-4">
-              <div>
-                <div className="font-medium text-sm">{p.name}</div>
-                <div className="text-gray-500 text-xs">{p.description} · v{p.version}</div>
-              </div>
-              <span className={`text-xs px-2 py-1 rounded ${p.healthy ? 'bg-green-500/20 text-green-400' : 'bg-red-500/20 text-red-400'}`}>
-                {p.healthy ? 'Healthy' : 'Unhealthy'}
-              </span>
+        <h2 className="text-lg font-bold mb-4">Router</h2>
+        <div className="bg-gray-800 rounded-lg p-4 space-y-4">
+          <div>
+            <label className="text-sm text-gray-400 block mb-1">Gateway IP</label>
+            <div className="flex gap-2">
+              <input
+                type="text"
+                className="bg-gray-700 text-white rounded px-3 py-2 text-sm flex-1"
+                value={routerIP}
+                onChange={e => setRouterIP(e.target.value)}
+                placeholder="e.g. 192.168.1.1"
+              />
+              <button
+                className="bg-gray-600 hover:bg-gray-500 text-white text-sm px-3 py-2 rounded disabled:opacity-50"
+                disabled={detecting}
+                onClick={async () => {
+                  setDetecting(true)
+                  setRouterMsg('')
+                  try {
+                    const r = await detectRouter(routerIP || undefined)
+                    if (r.gateway) setRouterIP(r.gateway)
+                    if (r.gateway_info?.brand && r.gateway_info.brand !== 'unknown') {
+                      setRouterBrand(r.gateway_info.brand)
+                    } else if (r.router?.brand && r.router.brand !== 'unknown') {
+                      setRouterBrand(r.router.brand)
+                    }
+                    const label = r.is_ont
+                      ? `ONT: ${r.gateway_info?.model || 'detected'}` + (r.router ? ` → Router: ${r.router.model}` : '')
+                      : r.detected ? `Router: ${r.router?.model || 'detected'}` : 'No router identified'
+                    setRouterMsg(label)
+                  } catch {
+                    setRouterMsg('Detection failed')
+                  }
+                  setDetecting(false)
+                }}
+              >
+                {detecting ? 'Detecting...' : 'Auto Detect'}
+              </button>
             </div>
-          ))}
-          {plugins.length === 0 && <p className="text-gray-600 text-sm">No plugins loaded.</p>}
+            {routerMsg && <p className="text-xs text-gray-400 mt-1">{routerMsg}</p>}
+          </div>
+
+          <div>
+            <label className="text-sm text-gray-400 block mb-1">
+              Brand
+              {routerConnected && <span className="text-green-400 ml-1">(connected)</span>}
+            </label>
+            <select
+              className="bg-gray-700 text-white rounded px-3 py-2 text-sm w-full"
+              value={routerBrand}
+              onChange={e => setRouterBrand(e.target.value)}
+            >
+              <option value="">Select brand...</option>
+              {adapters.map(a => (
+                <option key={a} value={a}>{a.charAt(0).toUpperCase() + a.slice(1)}</option>
+              ))}
+              <option disabled>── detection only ──</option>
+              {['xiaomi', 'asus', 'netgear', 'mercury', 'tenda', 'h3c'].filter(b => !adapters.includes(b)).map(b => (
+                <option key={b} value={b}>{b.charAt(0).toUpperCase() + b.slice(1)}</option>
+              ))}
+            </select>
+            {routerBrand && !adapters.includes(routerBrand) && (
+              <p className="text-xs text-yellow-500 mt-1">This brand only supports detection, not login/client monitoring</p>
+            )}
+          </div>
+
+          <div>
+            <label className="text-sm text-gray-400 block mb-1">Username</label>
+            <input
+              type="text"
+              className="bg-gray-700 text-white rounded px-3 py-2 text-sm w-full"
+              value={routerUser}
+              onChange={e => setRouterUser(e.target.value)}
+              placeholder="admin"
+            />
+          </div>
+
+          <div>
+            <label className="text-sm text-gray-400 block mb-1">Password</label>
+            <input
+              type="password"
+              className="bg-gray-700 text-white rounded px-3 py-2 text-sm w-full"
+              value={routerPass}
+              onChange={e => setRouterPass(e.target.value)}
+              placeholder="Router admin password"
+            />
+          </div>
+
+          <div className="flex items-center gap-3">
+            <button
+              className="bg-blue-600 hover:bg-blue-500 text-white text-sm px-4 py-2 rounded disabled:opacity-50"
+              disabled={routerLogging || !routerIP || !routerBrand || !routerPass}
+              onClick={async () => {
+                setRouterLogging(true)
+                setRouterMsg('')
+                try {
+                  const res = await loginRouter({ ip: routerIP, brand: routerBrand, username: routerUser, password: routerPass })
+                  if (res.success) {
+                    setRouterConnected(true)
+                    setRouterMsg('Login successful')
+                    setRouterPass('')
+                  } else {
+                    setRouterMsg(res.error || 'Login failed')
+                  }
+                } catch {
+                  setRouterMsg('Connection failed')
+                }
+                setRouterLogging(false)
+              }}
+            >
+              {routerLogging ? 'Connecting...' : 'Login & Save'}
+            </button>
+            {routerConnected && <span className="text-sm text-green-400">Connected</span>}
+          </div>
         </div>
       </section>
+
     </div>
   )
 }

@@ -1,4 +1,4 @@
-import type { Event, DiagnosisOutput, PluginInfo, AIConfig, ModelInfo, DashboardData, CollectResult, NetworkInfo, MetricPoint, RouterDetectResult, RouterClient, TopologyData } from './types'
+import type { Event, DiagnosisOutput, PluginInfo, AIConfig, ModelInfo, DashboardData, CollectResult, NetworkInfo, MetricPoint, RouterDetectResult, RouterClient, TopologyData, DiscoveryResult, WiFiGroup, NetworkEntry } from './types'
 
 const BASE = '/api'
 
@@ -97,9 +97,29 @@ export async function fetchModels(provider: string, baseURL?: string, apiKey?: s
   return { models: data.models || [], error: data.error }
 }
 
+export async function fetchRouterConfig(): Promise<{ gateway_ip: string; brand: string; username: string; connected: boolean; adapters: string[] }> {
+  const res = await fetch(`${BASE}/router/config`)
+  return res.json()
+}
+
 export async function detectRouter(ip?: string): Promise<RouterDetectResult> {
   const url = ip ? `${BASE}/router/detect?ip=${ip}` : `${BASE}/router/detect`
   const res = await fetch(url, { method: 'POST' })
+  return res.json()
+}
+
+export async function fetchRouterClients(): Promise<RouterClient[]> {
+  const res = await fetch(`${BASE}/router/clients`)
+  return res.json()
+}
+
+export async function fetchTopology(): Promise<TopologyData> {
+  const res = await fetch(`${BASE}/topology`)
+  return res.json()
+}
+
+export async function fetchTraffic(): Promise<{ ok: boolean; interface?: string; rx_bytes?: number; tx_bytes?: number }> {
+  const res = await fetch(`${BASE}/traffic`)
   return res.json()
 }
 
@@ -112,12 +132,34 @@ export async function loginRouter(data: { ip: string; brand: string; username: s
   return res.json()
 }
 
-export async function fetchRouterClients(): Promise<RouterClient[]> {
-  const res = await fetch(`${BASE}/router/clients`)
+export async function fullDiscovery(): Promise<DiscoveryResult> {
+  const res = await fetch(`${BASE}/network/scan`, { method: 'POST' })
   return res.json()
 }
 
-export async function fetchTopology(): Promise<TopologyData> {
-  const res = await fetch(`${BASE}/topology`)
+export async function scanWiFi(): Promise<{ groups: WiFiGroup[] }> {
+  const res = await fetch(`${BASE}/network/wifi`)
+  return res.json()
+}
+
+export async function fetchNetworks(): Promise<{ networks: NetworkEntry[]; adapters: string[] }> {
+  const res = await fetch(`${BASE}/networks`)
+  return res.json()
+}
+
+export async function saveNetworks(networks: { ssid: string; gateway_ip: string; brand: string; username: string }[]): Promise<void> {
+  await fetch(`${BASE}/networks`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ networks }),
+  })
+}
+
+export async function loginNetwork(data: { ssid: string; ip: string; brand: string; username: string; password: string }): Promise<{ success: boolean; error?: string }> {
+  const res = await fetch(`${BASE}/networks/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(data),
+  })
   return res.json()
 }

@@ -288,6 +288,117 @@ func (o *OpenWrtAdapter) GetWiFi(ctx context.Context) ([]WiFiBand, error) {
 	return bands, nil
 }
 
+func (o *OpenWrtAdapter) GetMeshNodes(ctx context.Context) ([]MeshNode, error) {
+	data, err := o.ubusCall(ctx, "luci-rpc", "getNetworkDevices", nil)
+	if err != nil {
+		return nil, err
+	}
+	var devices map[string]struct {
+		MAC  string `json:"mac"`
+		IPv4 []struct {
+			Address string `json:"address"`
+		} `json:"ipv4"`
+		Name string `json:"name"`
+	}
+	if err := json.Unmarshal(data, &devices); err != nil {
+		return nil, err
+	}
+
+	wifiData, err := o.ubusCall(ctx, "iwinfo", "assoclist", map[string]any{"device": "wlan0"})
+	if err != nil {
+		return nil, nil
+	}
+
+	var assoc struct {
+		Results []struct {
+			MAC    string `json:"mac"`
+			Signal int    `json:"signal"`
+		} `json:"results"`
+	}
+	json.Unmarshal(wifiData, &assoc)
+
+	meshData, err := o.ubusCall(ctx, "network.wireless", "status", nil)
+	if err != nil {
+		return nil, nil
+	}
+
+	var radios map[string]struct {
+		Interfaces []struct {
+			Config struct {
+				Mode string `json:"mode"`
+				SSID string `json:"ssid"`
+			} `json:"config"`
+			Ifname string `json:"ifname"`
+		} `json:"interfaces"`
+	}
+	if err := json.Unmarshal(meshData, &radios); err != nil {
+		return nil, nil
+	}
+
+	var nodes []MeshNode
+	for _, radio := range radios {
+		for _, iface := range radio.Interfaces {
+			if iface.Config.Mode == "mesh" || iface.Config.Mode == "sta" {
+				nodes = append(nodes, MeshNode{
+					Model:    "OpenWrt Mesh Node",
+					Role:     iface.Config.Mode,
+					Online:   true,
+					ConnType: "wifi",
+				})
+			}
+		}
+	}
+
+	return nodes, nil
+}
+
+func (o *OpenWrtAdapter) GetWANLinks(ctx context.Context) ([]WANLink, error) {
+	var links []WANLink
+
+	for _, ifName := range []string{"wan", "wan6", "wwan", "wan2"} {
+		data, err := o.ubusCall(ctx, "network.interface."+ifName, "status", nil)
+		if err != nil {
+			continue
+		}
+		var status struct {
+			Up       bool   `json:"up"`
+			Proto    string `json:"proto"`
+			Device   string `json:"device"`
+			IPv4Addr []struct {
+				Address string `json:"address"`
+			} `json:"ipv4-address"`
+		}
+		if json.Unmarshal(data, &status) != nil {
+			continue
+		}
+		wanType := "broadband"
+		if strings.Contains(ifName, "wwan") {
+			wanType = "4g/5g"
+		} else if strings.Contains(ifName, "wan2") {
+			wanType = "backup"
+		}
+		ip := ""
+		if len(status.IPv4Addr) > 0 {
+			ip = status.IPv4Addr[0].Address
+		}
+		st := "down"
+		if status.Up {
+			st = "up"
+		}
+		links = append(links, WANLink{
+			Name:   ifName,
+			Type:   wanType,
+			IP:     ip,
+			Status: st,
+		})
+	}
+
+	if len(links) == 0 {
+		return nil, fmt.Errorf("no WAN interfaces found")
+	}
+	return links, nil
+}
+
 func (o *OpenWrtAdapter) Close() error {
 	o.token = ""
 	return nil

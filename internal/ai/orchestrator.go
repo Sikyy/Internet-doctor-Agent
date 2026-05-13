@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"sync"
 	"time"
 	"github.com/Sikyy/Internet-doctor-Agent/internal/ai/llm"
 	"github.com/Sikyy/Internet-doctor-Agent/internal/eventbus"
@@ -12,6 +13,7 @@ import (
 )
 
 type Orchestrator struct {
+	mu             sync.RWMutex
 	provider       llm.Provider
 	contextBuilder *ContextBuilder
 	toolRegistry   *ToolRegistry
@@ -42,6 +44,18 @@ func NewOrchestrator(
 		maxRounds:      maxRounds,
 		logger:         logger,
 	}
+}
+
+func (o *Orchestrator) SetProvider(p llm.Provider) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.provider = p
+}
+
+func (o *Orchestrator) getProvider() llm.Provider {
+	o.mu.RLock()
+	defer o.mu.RUnlock()
+	return o.provider
 }
 
 const systemPrompt = `You are Internet Doctor, a home network diagnostic AI.
@@ -77,7 +91,7 @@ func (o *Orchestrator) Diagnose(ctx context.Context, triggerEvent string) (*Diag
 	for round := 0; round < o.maxRounds; round++ {
 		o.logger.Info("ReAct round", "round", round+1, "trigger", triggerEvent)
 
-		resp, err := o.provider.Chat(ctx, messages, tools)
+		resp, err := o.getProvider().Chat(ctx, messages, tools)
 		if err != nil {
 			return nil, fmt.Errorf("LLM call failed: %w", err)
 		}

@@ -37,7 +37,7 @@ export default function ChatPage() {
   }
 
   return (
-    <div className="flex flex-col h-[calc(100vh-120px)]">
+    <div className="flex flex-col h-[calc(100vh-48px)]">
       <div className="flex-1 overflow-y-auto space-y-2 pb-4">
         {messages.length === 0 && (
           <p className="text-gray-600 text-center mt-20">Ask Internet Doctor about your network.</p>

@@ -12,6 +12,14 @@ type Adapter interface {
 	Close() error
 }
 
+type MeshAdapter interface {
+	GetMeshNodes(ctx context.Context) ([]MeshNode, error)
+}
+
+type WANAdapter interface {
+	GetWANLinks(ctx context.Context) ([]WANLink, error)
+}
+
 type DetectFunc func(ctx context.Context, ip string) (*RouterInfo, error)
 
 var registry []struct {

@@ -11,9 +11,10 @@ type Config struct {
 	Server  ServerConfig  `yaml:"server"`
 	AI      AIConfig      `yaml:"ai"`
 	Plugins PluginConfig  `yaml:"plugins"`
-	Privacy PrivacyConfig `yaml:"privacy"`
-	Router  RouterConfig  `yaml:"router"`
-	mu      sync.RWMutex
+	Privacy  PrivacyConfig  `yaml:"privacy"`
+	Router   RouterConfig   `yaml:"router"`
+	Networks []NetworkEntry `yaml:"networks,omitempty"`
+	mu       sync.RWMutex
 }
 
 type ServerConfig struct {
@@ -43,6 +44,13 @@ type PrivacyConfig struct {
 }
 
 type RouterConfig struct {
+	GatewayIP string `yaml:"gateway_ip"`
+	Brand     string `yaml:"brand"`
+	Username  string `yaml:"username"`
+}
+
+type NetworkEntry struct {
+	SSID      string `yaml:"ssid"`
 	GatewayIP string `yaml:"gateway_ip"`
 	Brand     string `yaml:"brand"`
 	Username  string `yaml:"username"`

@@ -3,9 +3,16 @@ import NumberFlow from '@number-flow/react'
 import SpeedTestEngine from '@cloudflare/speedtest'
 import EventCard from '../components/EventCard'
 import TopologyMap from '../components/TopologyMap'
-import { fetchEvents, fetchDashboard, runCollect, submitSpeedTest, fetchNetworkInfo, fetchMetricHistory, fetchTopology, detectRouter } from '../api'
+import WiFiSelector from '../components/WiFiSelector'
+import { fetchEvents, fetchDashboard, runCollect, submitSpeedTest, fetchNetworkInfo, fetchMetricHistory, fetchTopology, detectRouter, fetchRouterClients, fetchTraffic, fetchRouterConfig, fullDiscovery } from '../api'
 import { useWebSocket } from '../ws'
-import type { Event, DashboardData, NetworkInfo, MetricPoint, TopologyData, RouterDetectResult } from '../types'
+import type { Event, DashboardData, NetworkInfo, MetricPoint, TopologyData, TopoNode, TopoEdge, RouterDetectResult, RouterClient, WiFiGroup, DiscoveryResult } from '../types'
+
+function fmtBytes(b: number): string {
+  if (b < 1024) return b.toFixed(0) + ' B'
+  if (b < 1024 * 1024) return (b / 1024).toFixed(1) + ' KB'
+  return (b / 1024 / 1024).toFixed(1) + ' MB'
+}
 
 function fmt(v: number | undefined, d = 1): string {
   if (v === undefined) return '—'
@@ -177,6 +184,181 @@ function computeQuality(download?: number, latency?: number, loss?: number) {
   return { streaming, gaming, calling } as Record<string, 'good' | 'fair' | 'bad' | 'unknown'>
 }
 
+function buildTopologyFromDetect(result: RouterDetectResult, wifiGroups?: WiFiGroup[], discovery?: DiscoveryResult): TopologyData {
+  const nodes: TopoNode[] = []
+  const edges: TopoEdge[] = []
+  const addedIPs = new Set<string>()
+
+  // Multi-WAN or single ISP
+  const wanLinks = result.wan_links || []
+  if (wanLinks.length > 1) {
+    for (let i = 0; i < wanLinks.length; i++) {
+      const link = wanLinks[i]
+      let label = 'Internet'
+      if (link.type === '4g/5g') label = '4G/5G'
+      else if (link.type === 'backup') label = 'Backup WAN'
+      nodes.push({ id: `isp-${i}`, type: 'isp', label, ip: link.ip, online: link.status === 'up' })
+    }
+  } else {
+    nodes.push({ id: 'isp', type: 'isp', label: 'Internet', online: true })
+  }
+
+  let parentID = wanLinks.length > 1 ? 'isp-0' : 'isp'
+
+  if (result.is_ont && result.gateway_info) {
+    nodes.push({
+      id: 'ont', type: 'ont', label: result.gateway_info.model || 'ONT/Modem',
+      ip: result.gateway_info.ip, online: true,
+    })
+    if (wanLinks.length > 1) {
+      for (let i = 0; i < wanLinks.length; i++) {
+        edges.push({ from: `isp-${i}`, to: 'ont', type: 'wan', label: wanLinks[i].name })
+      }
+    } else {
+      edges.push({ from: parentID, to: 'ont', type: 'wan' })
+    }
+    parentID = 'ont'
+
+    if (result.router && result.router.ip !== result.gateway_info.ip) {
+      nodes.push({
+        id: 'router', type: 'router', label: result.router.model || 'Router',
+        ip: result.router.ip, online: true,
+      })
+      edges.push({ from: 'ont', to: 'router', type: 'lan' })
+      parentID = 'router'
+    }
+  } else {
+    nodes.push({
+      id: 'router', type: 'router', label: result.gateway_info?.model || 'Router',
+      ip: result.gateway || result.gateway_info?.ip, online: true,
+    })
+    if (wanLinks.length > 1) {
+      for (let i = 0; i < wanLinks.length; i++) {
+        edges.push({ from: `isp-${i}`, to: 'router', type: 'wan', label: wanLinks[i].name })
+      }
+    } else {
+      edges.push({ from: parentID, to: 'router', type: 'wan' })
+    }
+    parentID = 'router'
+  }
+
+  if (result.devices) {
+    for (const dev of result.devices) {
+      if (dev.ip === result.gateway_info?.ip || dev.ip === result.router?.ip) continue
+      nodes.push({
+        id: 'scan-' + dev.ip, type: 'router', label: dev.model || dev.ip,
+        ip: dev.ip, online: true,
+      })
+      edges.push({ from: parentID, to: 'scan-' + dev.ip, type: 'lan' })
+      addedIPs.add(dev.ip)
+    }
+  }
+
+  // Mesh AP nodes
+  const meshClientMap = new Map<string, string>()
+  if (result.mesh_nodes) {
+    for (let i = 0; i < result.mesh_nodes.length; i++) {
+      const mn = result.mesh_nodes[i]
+      const apID = `ap-${i}`
+      let label = mn.model || 'AP'
+      if (mn.band) label += ` (${mn.band})`
+      nodes.push({ id: apID, type: 'router', label, ip: mn.ip, online: mn.online })
+      edges.push({
+        from: parentID, to: apID,
+        type: mn.conn_type === 'wifi' ? 'wifi' : 'lan',
+      })
+      if (mn.clients) {
+        for (const c of mn.clients) meshClientMap.set(c.ip, apID)
+      }
+      if (mn.ip) addedIPs.add(mn.ip)
+    }
+  }
+
+  if (result.lan_devices) {
+    for (const dev of result.lan_devices) {
+      if (addedIPs.has(dev.ip)) continue
+      let label = dev.hostname || dev.vendor || dev.ip
+      if (dev.is_local) label += ' (this device)'
+      const nodeId = 'lan-' + (dev.mac || dev.ip)
+      const connectTo = meshClientMap.get(dev.ip) || parentID
+      nodes.push({ id: nodeId, type: 'device', label, ip: dev.ip, online: true })
+      edges.push({
+        from: connectTo, to: nodeId,
+        type: dev.conn_type === 'wifi' ? 'wifi' : 'lan',
+      })
+      addedIPs.add(dev.ip)
+    }
+  }
+
+  // SSDP-discovered devices
+  if (result.discovered_devices) {
+    for (const disc of result.discovered_devices) {
+      if (addedIPs.has(disc.ip) || disc.ip === result.gateway) continue
+      const nodeId = 'ssdp-' + disc.ip
+      const label = disc.hostname || disc.model || disc.ip
+      nodes.push({
+        id: nodeId, type: disc.type === 'router' ? 'router' : 'device',
+        label, ip: disc.ip, online: true, dev_type: disc.type,
+      })
+      edges.push({ from: parentID, to: nodeId, type: 'lan' })
+      addedIPs.add(disc.ip)
+    }
+  }
+
+  // Enrich with discovery data
+  if (discovery) {
+    // UPnP WAN IP on ISP node
+    if (discovery.wan?.external_ip) {
+      const ispNode = nodes.find(n => n.type === 'isp')
+      if (ispNode) ispNode.ip = discovery.wan.external_ip
+    }
+
+    // mDNS hostname enrichment for LAN devices
+    if (discovery.mdns_devices?.length) {
+      const mdnsMap = new Map(discovery.mdns_devices.filter(m => m.ip).map(m => [m.ip, m]))
+      for (const node of nodes) {
+        if (node.type !== 'device' || !node.ip) continue
+        const m = mdnsMap.get(node.ip)
+        if (m && node.label === node.ip) {
+          node.label = m.name || m.hostname
+          if (m.dev_type) node.dev_type = m.dev_type
+        }
+      }
+    }
+
+    // Double NAT indicator
+    if (discovery.trace?.double_nat) {
+      const routerNode = nodes.find(n => n.id === 'router')
+      if (routerNode) routerNode.label += ' [Double NAT]'
+    }
+  }
+
+  // WiFi AP nodes from user-selected groups
+  if (wifiGroups && wifiGroups.length > 0) {
+    const routerNode = nodes.find(n => n.id === 'router')
+    for (let i = 0; i < wifiGroups.length; i++) {
+      const group = wifiGroups[i]
+      const stem = group.ssid_stem || group.bssid_prefix || ''
+      if (!stem) continue
+      const bands = [...new Set(group.networks.map(n => n.band))].join('/')
+
+      if (i === 0 && routerNode) {
+        routerNode.label += ` (${bands})`
+      } else {
+        const apId = `wifi-ap-${i}`
+        nodes.push({
+          id: apId, type: 'router',
+          label: `${stem} (${bands})`,
+          online: true,
+        })
+        edges.push({ from: parentID, to: apId, type: 'wifi' })
+      }
+    }
+  }
+
+  return { nodes, edges }
+}
+
 export default function HomePage() {
   const [events, setEvents] = useState<Event[]>([])
   const [dashboard, setDashboard] = useState<DashboardData | null>(null)
@@ -191,6 +373,16 @@ export default function HomePage() {
   const [liveUpload, setLiveUpload] = useState<number | undefined>()
   const [liveDlCurve, setLiveDlCurve] = useState<LivePoint[]>([])
   const [liveUlCurve, setLiveUlCurve] = useState<LivePoint[]>([])
+  const [selectedNode, setSelectedNode] = useState<string | null>(null)
+  const [deviceFilter, setDeviceFilter] = useState<'all' | 'infra' | 'device'>('all')
+  const [clientSpeeds, setClientSpeeds] = useState<RouterClient[]>([])
+  const [localSpeed, setLocalSpeed] = useState<{ down: number; up: number } | null>(null)
+  const [routerLoggedIn, setRouterLoggedIn] = useState(false)
+  const [myWiFiGroups, setMyWiFiGroups] = useState<WiFiGroup[]>([])
+  const [showWiFiPanel, setShowWiFiPanel] = useState(false)
+  const [discoveryData, setDiscoveryData] = useState<DiscoveryResult | null>(null)
+  const [detecting, setDetecting] = useState(false)
+  const trafficRef = useRef<{ rx: number; tx: number; t: number } | null>(null)
   const collectingRef = useRef(false)
 
   const load = async () => {
@@ -207,6 +399,7 @@ export default function HomePage() {
     setDlHistory(dlH.map((p: MetricPoint) => p.value))
     setUlHistory(ulH.map((p: MetricPoint) => p.value))
     fetchTopology().then(setTopology).catch(() => {})
+    fetchRouterConfig().then(rc => setRouterLoggedIn(rc.connected)).catch(() => {})
   }
 
   useEffect(() => { load() }, [])
@@ -223,6 +416,59 @@ export default function HomePage() {
   useEffect(() => {
     return () => { engineRef.current?.pause() }
   }, [])
+
+  useEffect(() => {
+    if (!topology || topology.nodes.length <= 1) return
+    const pollTraffic = async () => {
+      try {
+        const stats = await fetchTraffic()
+        if (!stats.ok || stats.rx_bytes === undefined) return
+        const prev = trafficRef.current
+        const now = Date.now()
+        if (prev) {
+          const dt = (now - prev.t) / 1000
+          if (dt > 0) {
+            setLocalSpeed({
+              down: (stats.rx_bytes - prev.rx) / dt,
+              up: (stats.tx_bytes! - prev.tx) / dt,
+            })
+          }
+        }
+        trafficRef.current = { rx: stats.rx_bytes, tx: stats.tx_bytes!, t: now }
+      } catch {}
+    }
+    const pollClients = () => {
+      if (routerLoggedIn) fetchRouterClients().then(c => { if (c.length) setClientSpeeds(c) }).catch(() => {})
+    }
+    pollTraffic()
+    pollClients()
+    const id = setInterval(() => { pollTraffic(); pollClients() }, 3000)
+    return () => clearInterval(id)
+  }, [topology, routerLoggedIn])
+
+  const speedMap = useMemo(() => {
+    const map = new Map<string, { up: number; down: number }>()
+    for (const c of clientSpeeds) map.set(c.ip, { up: c.up_speed, down: c.down_speed })
+    if (localSpeed && netInfo?.local_ip) map.set(netInfo.local_ip, localSpeed)
+    return map
+  }, [clientSpeeds, localSpeed, netInfo])
+
+  const edgeTypeMap = useMemo(() => {
+    if (!topology) return new Map<string, string>()
+    const map = new Map<string, string>()
+    for (const e of topology.edges) map.set(e.to, e.type)
+    return map
+  }, [topology])
+
+  const filteredNodes = useMemo(() => {
+    if (!topology) return []
+    return topology.nodes.filter(n => {
+      if (n.type === 'isp') return false
+      if (deviceFilter === 'all') return true
+      if (deviceFilter === 'infra') return n.type === 'router' || n.type === 'ont'
+      return n.type === 'device'
+    })
+  }, [topology, deviceFilter])
 
   async function handleCollect() {
     if (collectingRef.current) return
@@ -518,27 +764,120 @@ export default function HomePage() {
         <div className="bg-gray-800/40 rounded-xl border border-gray-700/50 p-4">
           <div className="flex items-center justify-between mb-3">
             <div className="text-sm font-medium text-gray-300">Network Topology</div>
-            {!routerDetect && (
+            <div className="flex items-center gap-3">
               <button
-                className="text-xs text-blue-400 hover:text-blue-300"
-                onClick={async () => {
-                  const result = await detectRouter()
-                  setRouterDetect(result)
-                  if (result.detected) {
-                    fetchTopology().then(setTopology)
-                  }
-                }}
+                onClick={() => setShowWiFiPanel(p => !p)}
+                className={`text-xs transition-colors ${showWiFiPanel ? 'text-blue-300' : 'text-gray-500 hover:text-gray-400'}`}
               >
-                Detect Router
+                WiFi{myWiFiGroups.length > 0 && ` (${myWiFiGroups.length})`}
               </button>
-            )}
-            {routerDetect?.detected && (
-              <span className="text-xs text-green-400">
-                {routerDetect.info?.brand} detected
-              </span>
-            )}
+              <button
+                className="text-xs text-blue-400 hover:text-blue-300 disabled:text-gray-600"
+              disabled={detecting}
+              onClick={async () => {
+                setDetecting(true)
+                try {
+                  const [result, disc] = await Promise.all([detectRouter(), fullDiscovery()])
+                  setRouterDetect(result)
+                  setDiscoveryData(disc)
+                  setTopology(buildTopologyFromDetect(result, myWiFiGroups, disc))
+                } catch {}
+                setDetecting(false)
+              }}
+            >
+              {detecting ? 'Detecting...' : routerDetect ? 'Re-detect' : 'Detect Router'}
+            </button>
+            </div>
           </div>
-          <TopologyMap data={topology} />
+          {showWiFiPanel && (
+            <div className="mb-3 p-3 bg-gray-900/40 rounded-lg border border-gray-700/40">
+              <WiFiSelector onSelect={(groups) => {
+                setMyWiFiGroups(groups)
+                if (routerDetect?.detected) {
+                  setTopology(buildTopologyFromDetect(routerDetect, groups, discoveryData ?? undefined))
+                }
+              }} />
+            </div>
+          )}
+          <div className="flex gap-4">
+            {/* Left: Device Panel */}
+            <div className="w-52 shrink-0 border-r border-gray-700/40 pr-3 flex flex-col">
+              <div className="flex gap-1 mb-2">
+                {(['all', 'infra', 'device'] as const).map(f => (
+                  <button
+                    key={f}
+                    onClick={() => setDeviceFilter(f)}
+                    className={`text-xs px-2 py-0.5 rounded transition-colors ${deviceFilter === f ? 'bg-gray-600 text-gray-200' : 'text-gray-500 hover:text-gray-400'}`}
+                  >
+                    {f === 'all' ? 'All' : f === 'infra' ? 'Infra' : 'Devices'}
+                  </button>
+                ))}
+              </div>
+              <div className="space-y-0.5 overflow-y-auto max-h-80 flex-1">
+                {filteredNodes.map(node => {
+                  const edge = edgeTypeMap.get(node.id)
+                  const speed = node.ip ? speedMap.get(node.ip) : undefined
+                  const isSelected = selectedNode === node.id
+                  const connLabel = edge === 'wifi' ? 'WiFi' : edge === 'wan' ? 'WAN' : 'LAN'
+                  return (
+                    <div
+                      key={node.id}
+                      onClick={() => setSelectedNode(isSelected ? null : node.id)}
+                      className={`flex items-center gap-2 px-2 py-1.5 rounded cursor-pointer transition-colors ${isSelected ? 'bg-gray-700/60' : 'hover:bg-gray-700/30'}`}
+                    >
+                      <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${node.online ? 'bg-green-400' : 'bg-red-400'}`} />
+                      <div className="flex-1 min-w-0">
+                        <div className="text-xs text-gray-300 truncate">{node.label}</div>
+                        <div className="text-[10px] text-gray-600 truncate">
+                          {node.ip && <span>{node.ip}</span>}
+                          {node.ip && <span className="mx-1">·</span>}
+                          <span className={edge === 'wifi' ? 'text-purple-500' : ''}>{connLabel}</span>
+                        </div>
+                      </div>
+                      <div className="text-[10px] text-gray-600 text-right shrink-0 leading-tight">
+                        <div>↓ {speed ? fmtBytes(speed.down) : '—'}</div>
+                        <div>↑ {speed ? fmtBytes(speed.up) : '—'}</div>
+                      </div>
+                    </div>
+                  )
+                })}
+              </div>
+              {/* Detail for selected node */}
+              {selectedNode && (() => {
+                const node = topology.nodes.find(n => n.id === selectedNode)
+                if (!node) return null
+                const edge = edgeTypeMap.get(node.id)
+                const speed = node.ip ? speedMap.get(node.ip) : undefined
+                const mac = node.id.startsWith('lan-') && node.id.includes(':') ? node.id.slice(4) : null
+                const client = clientSpeeds.find(c => c.ip === node.ip)
+                return (
+                  <div className="mt-2 pt-2 border-t border-gray-700/40 space-y-1 text-[10px]">
+                    <div className="flex justify-between"><span className="text-gray-500">Type</span><span className="text-gray-400">{node.type.toUpperCase()}</span></div>
+                    {node.ip && <div className="flex justify-between"><span className="text-gray-500">IP</span><span className="text-gray-400">{node.ip}</span></div>}
+                    {mac && <div className="flex justify-between"><span className="text-gray-500">MAC</span><span className="text-gray-400 font-mono">{mac}</span></div>}
+                    {client?.hostname && <div className="flex justify-between"><span className="text-gray-500">Host</span><span className="text-gray-400 truncate ml-2">{client.hostname}</span></div>}
+                    <div className="flex justify-between"><span className="text-gray-500">Link</span><span className={`${edge === 'wifi' ? 'text-purple-400' : 'text-gray-400'}`}>{edge === 'wifi' ? 'WiFi' : edge === 'wan' ? 'WAN' : 'Ethernet'}</span></div>
+                    {client?.interface && <div className="flex justify-between"><span className="text-gray-500">Band</span><span className="text-gray-400">{client.interface === 'wifi_5g' ? '5 GHz' : client.interface === 'wifi_2g' ? '2.4 GHz' : client.interface}</span></div>}
+                    {speed && (
+                      <>
+                        <div className="flex justify-between"><span className="text-gray-500">Down</span><span className="text-green-400">{fmtBytes(speed.down)}/s</span></div>
+                        <div className="flex justify-between"><span className="text-gray-500">Up</span><span className="text-blue-400">{fmtBytes(speed.up)}/s</span></div>
+                      </>
+                    )}
+                  </div>
+                )
+              })()}
+              {!routerLoggedIn && (
+                <div className="mt-2 pt-2 border-t border-gray-700/40 text-[10px] text-gray-600 text-center">
+                  <a href="#/settings" className="text-blue-500 hover:text-blue-400">Settings</a> → Router login for all device speeds
+                </div>
+              )}
+            </div>
+            {/* Right: Topology Map */}
+            <div className="flex-1 min-w-0">
+              <TopologyMap data={topology} selectedId={selectedNode} onSelectNode={setSelectedNode} />
+            </div>
+          </div>
         </div>
       )}
 

@@ -773,23 +773,36 @@ func (s *Server) handleRouterDetect(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	defer cancel()
 
-	info, adapterPtr, err := router.AutoDetect(ctx, gateway)
-	if err != nil {
-		json.NewEncoder(w).Encode(map[string]any{"detected": false, "error": err.Error(), "gateway": gateway})
-		return
+	result := router.SmartDetect(ctx, gateway)
+	s.lastDetect = result
+
+	if result.Adapter != nil {
+		s.routerAdapter = result.Adapter
 	}
 
-	if adapterPtr != nil {
-		s.routerAdapter = *adapterPtr
+	if result.Router != nil && result.Router.Brand != "unknown" {
+		s.cfg.Update(func(c *config.Config) {
+			c.Router.GatewayIP = result.Router.IP
+			c.Router.Brand = result.Router.Brand
+		})
+		s.cfg.Save(s.cfgPath)
 	}
 
 	json.NewEncoder(w).Encode(map[string]any{
-		"detected": true,
-		"gateway":  gateway,
-		"info":     info,
+		"detected":           result.Router != nil && result.Router.Brand != "unknown",
+		"gateway":            gateway,
+		"is_ont":             result.IsONT,
+		"gateway_info":       result.Gateway,
+		"router":             result.Router,
+		"devices":            result.AllDevices,
+		"lan_devices":        result.LANDevices,
+		"discovered_devices": result.DiscoveredDevices,
+		"mesh_nodes":         result.MeshNodes,
+		"wan_links":          result.WANLinks,
+		"isp":                result.ISP,
 	})
 }
 
@@ -892,16 +905,16 @@ func (s *Server) handleTopology(w http.ResponseWriter, r *http.Request) {
 		IP        string `json:"ip,omitempty"`
 		Online    bool   `json:"online"`
 		Interface string `json:"interface,omitempty"`
+		DevType   string `json:"dev_type,omitempty"`
 	}
 	type TopoEdge struct {
-		From string `json:"from"`
-		To   string `json:"to"`
-		Type string `json:"type"`
+		From  string `json:"from"`
+		To    string `json:"to"`
+		Type  string `json:"type"`
+		Label string `json:"label,omitempty"`
 	}
 
-	nodes := []TopoNode{
-		{ID: "isp", Type: "isp", Label: "Internet", Online: true},
-	}
+	nodes := []TopoNode{}
 	edges := []TopoEdge{}
 
 	gateway := s.cfg.Router.GatewayIP
@@ -931,15 +944,143 @@ func (s *Server) handleTopology(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	routerLabel := "Router"
-	if s.cfg.Router.Brand != "" {
-		routerLabel = strings.ToUpper(s.cfg.Router.Brand[:1]) + s.cfg.Router.Brand[1:] + " Router"
+	// WAN links — check if adapter supports multi-WAN
+	var wanLinks []router.WANLink
+	if d := s.lastDetect; d != nil && len(d.WANLinks) > 0 {
+		wanLinks = d.WANLinks
+	} else if s.routerAdapter != nil {
+		if wa, ok := s.routerAdapter.(router.WANAdapter); ok {
+			wanLinks, _ = wa.GetWANLinks(r.Context())
+		}
 	}
-	nodes = append(nodes, TopoNode{
-		ID: "router", Type: "router", Label: routerLabel, IP: gateway, Online: true,
-	})
-	edges = append(edges, TopoEdge{From: "isp", To: "router", Type: "wan"})
 
+	if len(wanLinks) > 1 {
+		for i, link := range wanLinks {
+			ispID := fmt.Sprintf("isp-%d", i)
+			label := link.Name
+			if link.Type == "4g/5g" {
+				label = "4G/5G"
+			} else if link.Type == "backup" {
+				label = "Backup WAN"
+			} else {
+				label = "Internet"
+			}
+			nodes = append(nodes, TopoNode{
+				ID: ispID, Type: "isp", Label: label, IP: link.IP, Online: link.Status == "up",
+			})
+		}
+	} else {
+		nodes = append(nodes, TopoNode{ID: "isp", Type: "isp", Label: "Internet", Online: true})
+	}
+
+	parentID := "isp"
+	if len(wanLinks) > 1 {
+		parentID = "isp-0"
+	}
+
+	if d := s.lastDetect; d != nil && d.IsONT && d.Gateway != nil {
+		ontLabel := d.Gateway.Model
+		if ontLabel == "" {
+			ontLabel = "ONT/Modem"
+		}
+		nodes = append(nodes, TopoNode{
+			ID: "ont", Type: "ont", Label: ontLabel, IP: d.Gateway.IP, Online: true,
+		})
+		if len(wanLinks) > 1 {
+			for i, link := range wanLinks {
+				edges = append(edges, TopoEdge{
+					From: fmt.Sprintf("isp-%d", i), To: "ont", Type: "wan", Label: link.Name,
+				})
+			}
+		} else {
+			edges = append(edges, TopoEdge{From: parentID, To: "ont", Type: "wan"})
+		}
+		parentID = "ont"
+
+		if d.Router != nil && d.Router.IP != d.Gateway.IP {
+			routerLabel := d.Router.Model
+			if routerLabel == "" || routerLabel == "Router" {
+				routerLabel = "Router"
+			}
+			nodes = append(nodes, TopoNode{
+				ID: "router", Type: "router", Label: routerLabel, IP: d.Router.IP, Online: true,
+			})
+			edges = append(edges, TopoEdge{From: "ont", To: "router", Type: "lan"})
+			parentID = "router"
+		}
+
+		for _, dev := range d.AllDevices {
+			if dev.IP == d.Gateway.IP || (d.Router != nil && dev.IP == d.Router.IP) {
+				continue
+			}
+			nodes = append(nodes, TopoNode{
+				ID: "scan-" + dev.IP, Type: "router", Label: dev.Model, IP: dev.IP, Online: true,
+			})
+			edges = append(edges, TopoEdge{From: "ont", To: "scan-" + dev.IP, Type: "lan"})
+		}
+	} else {
+		routerLabel := "Router"
+		if s.cfg.Router.Brand != "" && s.cfg.Router.Brand != "unknown" {
+			routerLabel = strings.ToUpper(s.cfg.Router.Brand[:1]) + s.cfg.Router.Brand[1:] + " Router"
+		}
+		if d := s.lastDetect; d != nil && d.Gateway != nil && d.Gateway.Model != "" && d.Gateway.Model != "Gateway" {
+			routerLabel = d.Gateway.Model
+		}
+
+		routerIP := gateway
+		if s.cfg.Router.GatewayIP != "" {
+			routerIP = s.cfg.Router.GatewayIP
+		}
+		nodes = append(nodes, TopoNode{
+			ID: "router", Type: "router", Label: routerLabel, IP: routerIP, Online: true,
+		})
+		if len(wanLinks) > 1 {
+			for i, link := range wanLinks {
+				edges = append(edges, TopoEdge{
+					From: fmt.Sprintf("isp-%d", i), To: "router", Type: "wan", Label: link.Name,
+				})
+			}
+		} else {
+			edges = append(edges, TopoEdge{From: parentID, To: "router", Type: "wan"})
+		}
+		parentID = "router"
+	}
+
+	// Mesh nodes — AP nodes connect to the router, clients connect to their AP
+	var meshNodes []router.MeshNode
+	if d := s.lastDetect; d != nil && len(d.MeshNodes) > 0 {
+		meshNodes = d.MeshNodes
+	} else if s.routerAdapter != nil {
+		if ma, ok := s.routerAdapter.(router.MeshAdapter); ok {
+			meshNodes, _ = ma.GetMeshNodes(r.Context())
+		}
+	}
+
+	meshClientIPs := map[string]string{}
+	for i, mn := range meshNodes {
+		apID := fmt.Sprintf("ap-%d", i)
+		label := mn.Model
+		if label == "" {
+			label = "AP"
+		}
+		if mn.Band != "" {
+			label += " (" + mn.Band + ")"
+		}
+		nodes = append(nodes, TopoNode{
+			ID: apID, Type: "router", Label: label, IP: mn.IP, Online: mn.Online,
+		})
+		edgeType := "lan"
+		if mn.ConnType == "wifi" {
+			edgeType = "wifi"
+		}
+		edges = append(edges, TopoEdge{From: parentID, To: apID, Type: edgeType})
+
+		for _, c := range mn.Clients {
+			meshClientIPs[c.IP] = apID
+		}
+	}
+
+	addedIPs := map[string]bool{}
 	devices, _ := s.db.GetDevices()
 	for _, d := range devices {
 		ifType := "ethernet"
@@ -950,12 +1091,307 @@ func (s *Server) handleTopology(w http.ResponseWriter, r *http.Request) {
 		if label == "" {
 			label = d.IP
 		}
+		connectTo := parentID
+		if apID, ok := meshClientIPs[d.IP]; ok {
+			connectTo = apID
+		}
 		nodes = append(nodes, TopoNode{
 			ID: d.MAC, Type: "device", Label: label, IP: d.IP,
 			Online: d.Online, Interface: d.Interface,
 		})
-		edges = append(edges, TopoEdge{From: "router", To: d.MAC, Type: ifType})
+		edges = append(edges, TopoEdge{From: connectTo, To: d.MAC, Type: ifType})
+		addedIPs[d.IP] = true
+	}
+
+	var lanDevices []router.LANDevice
+	if d := s.lastDetect; d != nil && len(d.LANDevices) > 0 {
+		lanDevices = d.LANDevices
+	} else {
+		excludeIPs := []string{gateway}
+		if gateway != "" {
+			lanDevices = router.ScanLAN(r.Context(), excludeIPs...)
+		}
+	}
+	for _, d := range lanDevices {
+		if addedIPs[d.IP] {
+			continue
+		}
+		nodeID := "lan-" + d.MAC
+		if d.MAC == "" {
+			nodeID = "lan-" + d.IP
+		}
+		label := d.Hostname
+		if label == "" && d.Vendor != "" {
+			label = d.Vendor
+		}
+		if label == "" {
+			label = d.IP
+		}
+		if d.IsLocal {
+			label += " (this device)"
+		}
+		edgeType := "lan"
+		if d.ConnType == "wifi" {
+			edgeType = "wifi"
+		}
+		connectTo := parentID
+		if apID, ok := meshClientIPs[d.IP]; ok {
+			connectTo = apID
+		}
+		nodes = append(nodes, TopoNode{
+			ID: nodeID, Type: "device", Label: label, IP: d.IP, Online: true,
+		})
+		edges = append(edges, TopoEdge{From: connectTo, To: nodeID, Type: edgeType})
+		addedIPs[d.IP] = true
+	}
+
+	// SSDP-discovered devices that aren't already in the topology
+	if d := s.lastDetect; d != nil {
+		for _, disc := range d.DiscoveredDevices {
+			if addedIPs[disc.IP] || disc.IP == gateway {
+				continue
+			}
+			nodeID := "ssdp-" + disc.IP
+			label := disc.Hostname
+			if label == "" && disc.Model != "" {
+				label = disc.Model
+			}
+			if label == "" {
+				label = disc.IP
+			}
+			nodeType := "device"
+			if disc.Type == "router" {
+				nodeType = "router"
+			}
+			nodes = append(nodes, TopoNode{
+				ID: nodeID, Type: nodeType, Label: label, IP: disc.IP,
+				Online: true, DevType: disc.Type,
+			})
+			edges = append(edges, TopoEdge{From: parentID, To: nodeID, Type: "lan"})
+			addedIPs[disc.IP] = true
+		}
 	}
 
 	json.NewEncoder(w).Encode(map[string]any{"nodes": nodes, "edges": edges})
+}
+
+func (s *Server) handleGetRouterConfig(w http.ResponseWriter, r *http.Request) {
+	brands := []string{}
+	for _, a := range router.AllAdapters() {
+		brands = append(brands, a.Name())
+	}
+	json.NewEncoder(w).Encode(map[string]any{
+		"gateway_ip":  s.cfg.Router.GatewayIP,
+		"brand":       s.cfg.Router.Brand,
+		"username":    s.cfg.Router.Username,
+		"connected":   s.routerAdapter != nil,
+		"adapters":    brands,
+	})
+}
+
+func (s *Server) handleGetNetworks(w http.ResponseWriter, r *http.Request) {
+	brands := []string{}
+	for _, a := range router.AllAdapters() {
+		brands = append(brands, a.Name())
+	}
+
+	type networkResp struct {
+		SSID      string `json:"ssid"`
+		GatewayIP string `json:"gateway_ip"`
+		Brand     string `json:"brand"`
+		Username  string `json:"username"`
+		Connected bool   `json:"connected"`
+	}
+
+	var nets []networkResp
+	for _, n := range s.cfg.Networks {
+		_, connected := s.networkAdapters[n.SSID]
+		nets = append(nets, networkResp{
+			SSID:      n.SSID,
+			GatewayIP: n.GatewayIP,
+			Brand:     n.Brand,
+			Username:  n.Username,
+			Connected: connected,
+		})
+	}
+	if nets == nil {
+		nets = []networkResp{}
+	}
+
+	json.NewEncoder(w).Encode(map[string]any{
+		"networks": nets,
+		"adapters": brands,
+	})
+}
+
+func (s *Server) handleSaveNetworks(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Networks []struct {
+			SSID      string `json:"ssid"`
+			GatewayIP string `json:"gateway_ip"`
+			Brand     string `json:"brand"`
+			Username  string `json:"username"`
+		} `json:"networks"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "invalid request", 400)
+		return
+	}
+
+	s.cfg.Update(func(c *config.Config) {
+		c.Networks = make([]config.NetworkEntry, len(req.Networks))
+		for i, n := range req.Networks {
+			c.Networks[i] = config.NetworkEntry{
+				SSID:      n.SSID,
+				GatewayIP: n.GatewayIP,
+				Brand:     n.Brand,
+				Username:  n.Username,
+			}
+		}
+	})
+	s.cfg.Save(s.cfgPath)
+
+	json.NewEncoder(w).Encode(map[string]any{"ok": true})
+}
+
+func (s *Server) handleNetworkLogin(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		SSID     string `json:"ssid"`
+		IP       string `json:"ip"`
+		Brand    string `json:"brand"`
+		Username string `json:"username"`
+		Password string `json:"password"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "invalid request", 400)
+		return
+	}
+
+	var adapter router.Adapter
+	for _, a := range router.AllAdapters() {
+		if a.Name() == req.Brand {
+			adapter = a
+			break
+		}
+	}
+	if adapter == nil {
+		json.NewEncoder(w).Encode(map[string]any{"success": false, "error": "unsupported brand: " + req.Brand})
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+	defer cancel()
+
+	if err := adapter.Login(ctx, router.Credentials{
+		IP: req.IP, Username: req.Username, Password: req.Password,
+	}); err != nil {
+		json.NewEncoder(w).Encode(map[string]any{"success": false, "error": err.Error()})
+		return
+	}
+
+	s.networkAdapters[req.SSID] = adapter
+
+	// Also set as primary adapter if it's the first one
+	if s.routerAdapter == nil {
+		s.routerAdapter = adapter
+	}
+
+	// Save credentials
+	if req.Password != "" {
+		config.SetAPIKey("network-"+req.SSID, req.Password)
+	}
+
+	// Update config entry
+	s.cfg.Update(func(c *config.Config) {
+		found := false
+		for i := range c.Networks {
+			if c.Networks[i].SSID == req.SSID {
+				c.Networks[i].GatewayIP = req.IP
+				c.Networks[i].Brand = req.Brand
+				c.Networks[i].Username = req.Username
+				found = true
+				break
+			}
+		}
+		if !found {
+			c.Networks = append(c.Networks, config.NetworkEntry{
+				SSID:      req.SSID,
+				GatewayIP: req.IP,
+				Brand:     req.Brand,
+				Username:  req.Username,
+			})
+		}
+	})
+	s.cfg.Save(s.cfgPath)
+
+	json.NewEncoder(w).Encode(map[string]any{"success": true})
+}
+
+func (s *Server) handleTraffic(w http.ResponseWriter, r *http.Request) {
+	stats := router.GetTrafficStats()
+	if stats == nil {
+		json.NewEncoder(w).Encode(map[string]any{"ok": false})
+		return
+	}
+	json.NewEncoder(w).Encode(map[string]any{
+		"ok":        true,
+		"interface": stats.Interface,
+		"rx_bytes":  stats.RxBytes,
+		"tx_bytes":  stats.TxBytes,
+	})
+}
+
+func (s *Server) detectGateway() string {
+	if s.cfg.Router.GatewayIP != "" {
+		return s.cfg.Router.GatewayIP
+	}
+	var gatewayCmd *exec.Cmd
+	if runtime.GOOS == "darwin" {
+		gatewayCmd = exec.Command("route", "-n", "get", "default")
+	} else {
+		gatewayCmd = exec.Command("ip", "route")
+	}
+	if out, err := gatewayCmd.Output(); err == nil {
+		for _, line := range strings.Split(string(out), "\n") {
+			if runtime.GOOS == "darwin" && strings.Contains(line, "gateway:") {
+				parts := strings.Fields(line)
+				for i, p := range parts {
+					if p == "gateway:" && i+1 < len(parts) {
+						return parts[i+1]
+					}
+				}
+			} else if strings.Contains(line, "default via") {
+				parts := strings.Fields(line)
+				if len(parts) >= 3 {
+					return parts[2]
+				}
+			}
+		}
+	}
+	return ""
+}
+
+func (s *Server) handleFullDiscovery(w http.ResponseWriter, r *http.Request) {
+	gateway := s.detectGateway()
+	if gateway == "" {
+		http.Error(w, "could not detect gateway", 500)
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+	defer cancel()
+
+	result := router.FullDiscovery(ctx, gateway)
+	s.lastDiscovery = result
+	json.NewEncoder(w).Encode(result)
+}
+
+func (s *Server) handleWiFiScan(w http.ResponseWriter, r *http.Request) {
+	networks, err := router.ScanWiFi(r.Context())
+	if err != nil {
+		json.NewEncoder(w).Encode(map[string]any{"groups": []any{}, "error": err.Error()})
+		return
+	}
+	groups := router.GroupWiFiByDevice(networks)
+	json.NewEncoder(w).Encode(map[string]any{"groups": groups})
 }

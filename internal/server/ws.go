@@ -12,9 +12,14 @@ var upgrader = websocket.Upgrader{
 	CheckOrigin: func(r *http.Request) bool { return true },
 }
 
+type wsClient struct {
+	conn *websocket.Conn
+	mu   sync.Mutex
+}
+
 type WSHub struct {
 	mu      sync.RWMutex
-	clients map[*websocket.Conn]bool
+	clients map[*wsClient]bool
 	logger  *slog.Logger
 }
 
@@ -22,7 +27,7 @@ func NewWSHub(logger *slog.Logger) *WSHub {
 	if logger == nil {
 		logger = slog.Default()
 	}
-	return &WSHub{clients: make(map[*websocket.Conn]bool), logger: logger}
+	return &WSHub{clients: make(map[*wsClient]bool), logger: logger}
 }
 
 func (h *WSHub) HandleWS(w http.ResponseWriter, r *http.Request) {
@@ -31,13 +36,14 @@ func (h *WSHub) HandleWS(w http.ResponseWriter, r *http.Request) {
 		h.logger.Error("ws upgrade failed", "error", err)
 		return
 	}
+	c := &wsClient{conn: conn}
 	h.mu.Lock()
-	h.clients[conn] = true
+	h.clients[c] = true
 	h.mu.Unlock()
 
 	defer func() {
 		h.mu.Lock()
-		delete(h.clients, conn)
+		delete(h.clients, c)
 		h.mu.Unlock()
 		conn.Close()
 	}()
@@ -53,8 +59,11 @@ func (h *WSHub) HandleWS(w http.ResponseWriter, r *http.Request) {
 func (h *WSHub) Broadcast(msg any) {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
-	for conn := range h.clients {
-		if err := conn.WriteJSON(msg); err != nil {
+	for c := range h.clients {
+		c.mu.Lock()
+		err := c.conn.WriteJSON(msg)
+		c.mu.Unlock()
+		if err != nil {
 			h.logger.Warn("ws send failed", "error", err)
 		}
 	}

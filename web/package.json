@@ -10,6 +10,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@cloudflare/speedtest": "^1.8.5",
     "@number-flow/react": "^0.6.0",
     "react": "^19.2.6",
     "react-dom": "^19.2.6",
