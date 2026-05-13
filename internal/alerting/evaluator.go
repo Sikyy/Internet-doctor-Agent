@@ -3,6 +3,7 @@
 package alerting
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"log/slog"
@@ -28,17 +29,23 @@ type PushNotification struct {
 // BroadcastFunc sends a push notification to all WS clients.
 type BroadcastFunc func(msg any)
 
+// DiagnoseFunc triggers an AI diagnosis with the given reason.
+type DiagnoseFunc func(ctx context.Context, trigger string)
+
 // Evaluator watches the event bus for anomalies and generates notifications.
 type Evaluator struct {
 	mu        sync.Mutex
 	db        *storage.DB
 	bus       *eventbus.Bus
 	broadcast BroadcastFunc
+	diagnose  DiagnoseFunc
 	logger    *slog.Logger
 
 	// Cooldown: don't re-alert for the same category within this window.
-	cooldowns map[string]time.Time
-	cooldown  time.Duration
+	cooldowns    map[string]time.Time
+	cooldown     time.Duration
+	diagCooldown time.Duration
+	lastDiag     time.Time
 }
 
 func New(db *storage.DB, bus *eventbus.Bus, broadcast BroadcastFunc, logger *slog.Logger) *Evaluator {
@@ -46,13 +53,21 @@ func New(db *storage.DB, bus *eventbus.Bus, broadcast BroadcastFunc, logger *slo
 		logger = slog.Default()
 	}
 	return &Evaluator{
-		db:        db,
-		bus:       bus,
-		broadcast: broadcast,
-		logger:    logger,
-		cooldowns: make(map[string]time.Time),
-		cooldown:  10 * time.Minute,
+		db:           db,
+		bus:          bus,
+		broadcast:    broadcast,
+		logger:       logger,
+		cooldowns:    make(map[string]time.Time),
+		cooldown:     10 * time.Minute,
+		diagCooldown: 15 * time.Minute,
 	}
+}
+
+// SetDiagnoseFunc sets the function called to trigger AI diagnosis on anomalies.
+func (e *Evaluator) SetDiagnoseFunc(fn DiagnoseFunc) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.diagnose = fn
 }
 
 // Start subscribes to relevant event types.
@@ -195,6 +210,12 @@ func (e *Evaluator) fire(category, severity, source, title, body string) {
 		return // Still in cooldown
 	}
 	e.cooldowns[category] = time.Now()
+	shouldDiagnose := e.diagnose != nil &&
+		(severity == "critical" || severity == "warning") &&
+		time.Since(e.lastDiag) > e.diagCooldown
+	if shouldDiagnose {
+		e.lastDiag = time.Now()
+	}
 	e.mu.Unlock()
 
 	notif := &storage.Notification{
@@ -224,6 +245,17 @@ func (e *Evaluator) fire(category, severity, source, title, body string) {
 		Timestamp: time.Now().UnixMilli(),
 	}
 	e.broadcast(push)
+
+	// Trigger AI diagnosis in background for anomalies
+	if shouldDiagnose {
+		go func() {
+			trigger := fmt.Sprintf("auto_alert: [%s] %s — %s", severity, title, body)
+			ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+			defer cancel()
+			e.logger.Info("auto-diagnosis triggered", "trigger", category)
+			e.diagnose(ctx, trigger)
+		}()
+	}
 }
 
 func getFloat(m map[string]any, key string) (float64, bool) {

@@ -100,6 +100,17 @@ func main() {
 	})
 
 	alertEval := alerting.New(db, bus, srv.WSHub().Broadcast, logger)
+	alertEval.SetDiagnoseFunc(func(ctx context.Context, trigger string) {
+		result, err := orchestrator.Diagnose(ctx, trigger)
+		if err != nil {
+			logger.Error("auto-diagnosis failed", "error", err)
+			return
+		}
+		logger.Info("auto-diagnosis completed",
+			"confidence", result.Confidence,
+			"root_cause", result.RootCause,
+		)
+	})
 	alertEval.Start()
 
 	manifests, err := pluginMgr.Discover()
