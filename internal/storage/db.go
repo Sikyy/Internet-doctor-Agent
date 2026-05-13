@@ -72,7 +72,20 @@ func migrate(db *sqlx.DB) error {
 		online BOOLEAN NOT NULL DEFAULT true,
 		first_seen DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
 		last_seen DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
-	);`
+	);
+
+	CREATE TABLE IF NOT EXISTS notifications (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		title TEXT NOT NULL,
+		body TEXT NOT NULL DEFAULT '',
+		severity TEXT NOT NULL DEFAULT 'info',
+		source TEXT NOT NULL DEFAULT '',
+		category TEXT NOT NULL DEFAULT '',
+		read BOOLEAN NOT NULL DEFAULT false,
+		dismissed BOOLEAN NOT NULL DEFAULT false,
+		timestamp DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+	);
+	CREATE INDEX IF NOT EXISTS idx_notif_read ON notifications(read, timestamp);`
 	_, err := db.Exec(schema)
 	return err
 }

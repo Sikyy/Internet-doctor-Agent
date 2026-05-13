@@ -32,3 +32,15 @@ type DiagnosisRecord struct {
 	ResolvedAt   *time.Time `db:"resolved_at"`
 	Timestamp    time.Time  `db:"timestamp"`
 }
+
+type Notification struct {
+	ID        int64     `db:"id"        json:"id"`
+	Title     string    `db:"title"     json:"title"`
+	Body      string    `db:"body"      json:"body"`
+	Severity  string    `db:"severity"  json:"severity"`
+	Source    string    `db:"source"    json:"source"`
+	Category  string    `db:"category"  json:"category"`
+	Read      bool      `db:"read"      json:"read"`
+	Dismissed bool      `db:"dismissed" json:"dismissed"`
+	Timestamp time.Time `db:"timestamp" json:"timestamp"`
+}

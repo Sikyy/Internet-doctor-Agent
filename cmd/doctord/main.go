@@ -12,6 +12,7 @@ import (
 
 	"github.com/Sikyy/Internet-doctor-Agent/internal/ai"
 	"github.com/Sikyy/Internet-doctor-Agent/internal/ai/llm"
+	"github.com/Sikyy/Internet-doctor-Agent/internal/alerting"
 	"github.com/Sikyy/Internet-doctor-Agent/internal/config"
 	"github.com/Sikyy/Internet-doctor-Agent/internal/eventbus"
 	"github.com/Sikyy/Internet-doctor-Agent/internal/plugin"
@@ -70,7 +71,7 @@ func main() {
 	toolRegistry := ai.NewToolRegistry(pluginMgr.Registry())
 	orchestrator := ai.NewOrchestrator(provider, contextBuilder, toolRegistry, bus, db, cfg.AI.MaxReActRounds, logger)
 
-	srv := server.NewServer(db, cfg, cfgPath, orchestrator, pluginMgr, logger, cfg.Server.Port)
+	srv := server.NewServer(db, cfg, cfgPath, orchestrator, pluginMgr, bus, logger, cfg.Server.Port)
 	contextBuilder.SetNetworkProvider(srv)
 
 	if cfg.Router.GatewayIP != "" && cfg.Router.Brand != "" {
@@ -97,6 +98,9 @@ func main() {
 	bus.Subscribe("*", func(e eventbus.Event) {
 		srv.WSHub().Broadcast(e)
 	})
+
+	alertEval := alerting.New(db, bus, srv.WSHub().Broadcast, logger)
+	alertEval.Start()
 
 	manifests, err := pluginMgr.Discover()
 	if err != nil {

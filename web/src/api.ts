@@ -163,3 +163,30 @@ export async function loginNetwork(data: { ssid: string; ip: string; brand: stri
   })
   return res.json()
 }
+
+// --- Notifications ---
+
+export interface NotificationItem {
+  id: number
+  title: string
+  body: string
+  severity: 'info' | 'warning' | 'critical'
+  source: string
+  category: string
+  read: boolean
+  dismissed: boolean
+  timestamp: string
+}
+
+export async function fetchNotifications(limit = 50): Promise<{ notifications: NotificationItem[]; unread: number }> {
+  const res = await fetch(`${BASE}/notifications?limit=${limit}`)
+  return res.json()
+}
+
+export async function markNotifRead(id: number | 'all'): Promise<void> {
+  await fetch(`${BASE}/notifications/${id}/read`, { method: 'POST' })
+}
+
+export async function dismissNotif(id: number): Promise<void> {
+  await fetch(`${BASE}/notifications/${id}`, { method: 'DELETE' })
+}

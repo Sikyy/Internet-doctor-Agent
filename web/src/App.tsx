@@ -1,11 +1,12 @@
 import { BrowserRouter, Routes, Route, NavLink } from 'react-router-dom'
-import { useState } from 'react'
+import { useState, useEffect, useRef, useCallback } from 'react'
 import HomePage from './pages/HomePage'
 import ChatPage from './pages/ChatPage'
 import SettingsPage from './pages/SettingsPage'
 import HistoryPage from './pages/HistoryPage'
 import PluginsPage from './pages/PluginsPage'
 import SetupPage from './pages/SetupPage'
+import NotificationBell from './components/NotificationBell'
 
 const navItems = [
   {
@@ -69,8 +70,35 @@ const navItems = [
   },
 ]
 
+// Global WS listener to dispatch notification custom events
+function useGlobalNotificationWS() {
+  const wsRef = useRef<WebSocket | null>(null)
+
+  const connect = useCallback(() => {
+    const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:'
+    const ws = new WebSocket(`${protocol}//${location.host}/ws`)
+    ws.onmessage = (e) => {
+      try {
+        const data = JSON.parse(e.data)
+        if (data.type === 'notification') {
+          window.dispatchEvent(new CustomEvent('idoctor:notification', { detail: data }))
+        }
+      } catch {}
+    }
+    ws.onclose = () => setTimeout(connect, 3000)
+    wsRef.current = ws
+  }, [])
+
+  useEffect(() => {
+    connect()
+    return () => wsRef.current?.close()
+  }, [connect])
+}
+
 export default function App() {
   const [firstRun] = useState(() => !localStorage.getItem('setup_complete'))
+
+  useGlobalNotificationWS()
 
   if (firstRun) {
     return <SetupPage onComplete={() => {
@@ -83,8 +111,9 @@ export default function App() {
     <BrowserRouter>
       <div className="flex h-screen bg-gray-950 text-white">
         <aside className="w-56 bg-gray-900/50 border-r border-gray-800 flex flex-col shrink-0">
-          <div className="px-5 py-5">
+          <div className="px-5 py-5 flex items-center justify-between">
             <span className="text-lg font-bold">Internet Doctor</span>
+            <NotificationBell />
           </div>
           <nav className="flex-1 px-3 space-y-1">
             {navItems.map(item => (

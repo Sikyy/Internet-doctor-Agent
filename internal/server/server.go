@@ -8,6 +8,7 @@ import (
 
 	"github.com/Sikyy/Internet-doctor-Agent/internal/ai"
 	"github.com/Sikyy/Internet-doctor-Agent/internal/config"
+	"github.com/Sikyy/Internet-doctor-Agent/internal/eventbus"
 	"github.com/Sikyy/Internet-doctor-Agent/internal/plugin"
 	"github.com/Sikyy/Internet-doctor-Agent/internal/router"
 	"github.com/Sikyy/Internet-doctor-Agent/internal/storage"
@@ -19,6 +20,7 @@ type Server struct {
 	cfgPath       string
 	orchestrator  *ai.Orchestrator
 	pluginMgr     *plugin.Manager
+	bus           *eventbus.Bus
 	routerAdapter  router.Adapter
 	networkAdapters map[string]router.Adapter
 	lastDetect     *router.DetectResult
@@ -35,6 +37,7 @@ func NewServer(
 	cfgPath string,
 	orchestrator *ai.Orchestrator,
 	pluginMgr *plugin.Manager,
+	bus *eventbus.Bus,
 	logger *slog.Logger,
 	port int,
 ) *Server {
@@ -47,6 +50,7 @@ func NewServer(
 		cfgPath:         cfgPath,
 		orchestrator:    orchestrator,
 		pluginMgr:       pluginMgr,
+		bus:             bus,
 		networkAdapters: make(map[string]router.Adapter),
 		wsHub:           NewWSHub(logger),
 		port:            port,

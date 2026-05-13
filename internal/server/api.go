@@ -37,6 +37,9 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("GET /api/traffic", s.handleTraffic)
 	s.mux.HandleFunc("POST /api/network/scan", s.handleFullDiscovery)
 	s.mux.HandleFunc("GET /api/network/wifi", s.handleWiFiScan)
+	s.mux.HandleFunc("GET /api/notifications", s.handleGetNotifications)
+	s.mux.HandleFunc("POST /api/notifications/{id}/read", s.handleMarkNotifRead)
+	s.mux.HandleFunc("DELETE /api/notifications/{id}", s.handleDismissNotif)
 	s.mux.HandleFunc("/ws", s.wsHub.HandleWS)
 
 	distFS, _ := fs.Sub(web.StaticFiles, "dist")

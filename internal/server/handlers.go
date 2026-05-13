@@ -15,6 +15,7 @@ import (
 
 	"github.com/Sikyy/Internet-doctor-Agent/internal/ai/llm"
 	"github.com/Sikyy/Internet-doctor-Agent/internal/config"
+	"github.com/Sikyy/Internet-doctor-Agent/internal/eventbus"
 	"github.com/Sikyy/Internet-doctor-Agent/internal/router"
 	"github.com/Sikyy/Internet-doctor-Agent/internal/storage"
 	pb "github.com/Sikyy/Internet-doctor-Agent/proto/pluginpb"
@@ -540,6 +541,18 @@ func (s *Server) handleSpeedTestSubmit(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 
+	// Publish speed event so alert evaluator can check thresholds
+	if s.bus != nil && (req.Download > 0 || req.Upload > 0) {
+		s.bus.Publish(eventbus.Event{
+			Type:   "speed.result",
+			Source: "browser-speedtest",
+			Payload: map[string]any{
+				"download": req.Download,
+				"upload":   req.Upload,
+			},
+		})
+	}
+
 	json.NewEncoder(w).Encode(map[string]string{"status": "ok"})
 }
 
@@ -617,6 +630,42 @@ func (s *Server) handleCollect(w http.ResponseWriter, r *http.Request) {
 			"plugin":  inst.Manifest.Name,
 			"metrics": pluginMetrics,
 		})
+
+		// Publish metric events for alert evaluation
+		if s.bus != nil && len(pluginMetrics) > 0 {
+			payload := map[string]any{}
+			for _, m := range pluginMetrics {
+				if name, ok := m["name"].(string); ok {
+					// Use short key: "ping_latency" → "latency", "download_speed" → "download"
+					short := name
+					for _, prefix := range []string{"ping_", "dns_", "download_", "upload_"} {
+						if len(name) > len(prefix) && name[:len(prefix)] == prefix {
+							short = name[len(prefix):]
+							break
+						}
+					}
+					payload[short] = m["value"]
+				}
+			}
+			evType := ""
+			switch {
+			case strings.Contains(inst.Manifest.Name, "speedtest"):
+				evType = "speed.result"
+			case strings.Contains(inst.Manifest.Name, "ping"):
+				evType = "ping.result"
+			case strings.Contains(inst.Manifest.Name, "dns"):
+				evType = "dns.result"
+			case strings.Contains(inst.Manifest.Name, "linktest"):
+				evType = "link.result"
+			}
+			if evType != "" {
+				s.bus.Publish(eventbus.Event{
+					Type:    evType,
+					Source:  inst.Manifest.Name,
+					Payload: payload,
+				})
+			}
+		}
 	}
 
 	json.NewEncoder(w).Encode(map[string]any{
@@ -1394,4 +1443,62 @@ func (s *Server) handleWiFiScan(w http.ResponseWriter, r *http.Request) {
 	}
 	groups := router.GroupWiFiByDevice(networks)
 	json.NewEncoder(w).Encode(map[string]any{"groups": groups})
+}
+
+// --- Notifications ---
+
+func (s *Server) handleGetNotifications(w http.ResponseWriter, r *http.Request) {
+	limit := 50
+	if l := r.URL.Query().Get("limit"); l != "" {
+		if n, err := strconv.Atoi(l); err == nil && n > 0 && n <= 200 {
+			limit = n
+		}
+	}
+
+	notifs, err := s.db.GetNotifications(limit)
+	if err != nil {
+		http.Error(w, err.Error(), 500)
+		return
+	}
+	unread, _ := s.db.GetUnreadCount()
+	json.NewEncoder(w).Encode(map[string]any{
+		"notifications": notifs,
+		"unread":        unread,
+	})
+}
+
+func (s *Server) handleMarkNotifRead(w http.ResponseWriter, r *http.Request) {
+	idStr := r.PathValue("id")
+	if idStr == "all" {
+		if err := s.db.MarkAllRead(); err != nil {
+			http.Error(w, err.Error(), 500)
+			return
+		}
+		json.NewEncoder(w).Encode(map[string]string{"status": "ok"})
+		return
+	}
+	id, err := strconv.ParseInt(idStr, 10, 64)
+	if err != nil {
+		http.Error(w, "invalid id", 400)
+		return
+	}
+	if err := s.db.MarkNotificationRead(id); err != nil {
+		http.Error(w, err.Error(), 500)
+		return
+	}
+	json.NewEncoder(w).Encode(map[string]string{"status": "ok"})
+}
+
+func (s *Server) handleDismissNotif(w http.ResponseWriter, r *http.Request) {
+	idStr := r.PathValue("id")
+	id, err := strconv.ParseInt(idStr, 10, 64)
+	if err != nil {
+		http.Error(w, "invalid id", 400)
+		return
+	}
+	if err := s.db.DismissNotification(id); err != nil {
+		http.Error(w, err.Error(), 500)
+		return
+	}
+	json.NewEncoder(w).Encode(map[string]string{"status": "ok"})
 }
